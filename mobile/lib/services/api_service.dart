@@ -10,10 +10,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ApiService {
   // Estos canales deben coincidir con los nombres registrados en MainActivity.kt.
   static const MethodChannel _apiChannel = MethodChannel('agente_cfe/api');
-  // La URL se puede cambiar al compilar mediante --dart-define=API_BASE_URL=...
+  // Dirección del backend interno; la app móvil sincroniza directamente por HTTP.
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://jamnex-api.cfe.mx/api',
+    defaultValue: 'http://10.14.64.15:8000/api',
   );
 
   String? _deviceToken;

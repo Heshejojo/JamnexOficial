@@ -109,16 +109,8 @@ class ApiNetworkClient(context: Context) {
 			payload: JSONObject,
 			token: String?,
 		): Pair<Int, String> {
-			// Solo el endpoint público puede usar las rutas internas configuradas como respaldo.
-			val baseUrls = if (baseUrl.trimEnd('/') == DEFAULT_API_BASE_URL) {
-				listOfNotNull(
-					baseUrl,
-					INTERNAL_API_BASE_URL,
-					INTERNAL_HTTP_API_BASE_URL,
-				)
-			} else {
-				listOf(baseUrl)
-			}
+			// Usa únicamente el endpoint configurado; no intenta dominios ni rutas HTTPS alternas.
+			val baseUrls = listOf(baseUrl)
 			val networks = listOfNotNull(
 				cellular?.network?.get()?.let { "celular" to it },
 				wifi?.network?.get()?.let { "Wi-Fi" to it },
@@ -129,7 +121,7 @@ class ApiNetworkClient(context: Context) {
 
 			var lastError: IOException? = null
 			for (candidateBaseUrl in baseUrls) {
-				val candidateNetworks = if (candidateBaseUrl == INTERNAL_HTTP_API_BASE_URL) {
+				val candidateNetworks = if (candidateBaseUrl == DEFAULT_API_BASE_URL) {
 					networks.sortedBy { if (it.first == "Wi-Fi") 0 else 1 }
 				} else {
 					networks
@@ -173,17 +165,15 @@ class ApiNetworkClient(context: Context) {
 		token: String?,
 	): Pair<Int, String> {
 		val url = URL("$baseUrl$endpoint")
-		// El backend interno solo ofrece HTTP en esta IP y puerto; otros destinos exigen HTTPS.
-		val isInternalHttp =
+		// Limita las conexiones a HTTP y al host/puerto donde está publicado el backend.
+		val isConfiguredApi =
 			url.protocol.equals("http", ignoreCase = true) &&
 			url.host == INTERNAL_API_HOST &&
 			url.port == INTERNAL_API_PORT
-		require(url.protocol.equals("https", ignoreCase = true) || isInternalHttp) {
-			"Solo se permiten conexiones HTTPS, excepto HTTP al API interno configurado."
+		require(isConfiguredApi) {
+			"Solo se permiten conexiones HTTP al API interno configurado."
 		}
-		if (isInternalHttp) {
-			Log.w(TAG, "Usando HTTP sin cifrar para la API interna en $INTERNAL_API_HOST:$INTERNAL_API_PORT.")
-		}
+		Log.w(TAG, "Usando HTTP sin cifrar para la API interna en $INTERNAL_API_HOST:$INTERNAL_API_PORT.")
 		val connection = network.openConnection(url) as HttpURLConnection
 		try {
 			connection.requestMethod = "POST"
@@ -219,13 +209,13 @@ class ApiNetworkClient(context: Context) {
 	}
 
 	private companion object {
-		// Límites de espera y rutas de servicio para solicitudes nativas.
 		const val TAG = "JamnexApiNetwork"
-		const val DEFAULT_API_BASE_URL = "https://jamnex-api.cfe.mx/api"
-		const val INTERNAL_API_BASE_URL = "https://10.14.64.15/api"
-		const val INTERNAL_HTTP_API_BASE_URL = "http://10.14.64.15:8000/api"
+		// URL única usada por Flutter y por el trabajador de sincronización en segundo plano.
+		const val DEFAULT_API_BASE_URL = "http://10.14.64.15:8000/api"
+		// Host y puerto del backend; el cliente rechaza cualquier otro destino o protocolo.
 		const val INTERNAL_API_HOST = "10.14.64.15"
 		const val INTERNAL_API_PORT = 8000
+		// Límites de espera para adquirir red y completar solicitudes HTTP.
 		const val NETWORK_REQUEST_TIMEOUT_MS = 20_000
 		const val CONNECT_TIMEOUT_MS = 8_000
 		const val READ_TIMEOUT_MS = 20_000
