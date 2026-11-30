@@ -28,6 +28,10 @@ android {
 
     buildTypes {
         release {
+            // WorkManager Room database reflection crashes in optimized release APKs
+            // on the NLS Android 8.1 device; keep runtime classes intact.
+            isMinifyEnabled = false
+            isShrinkResources = false
             // Firma temporal de depuración: debe sustituirse por una clave de publicación.
             signingConfig = signingConfigs.getByName("debug")
         }

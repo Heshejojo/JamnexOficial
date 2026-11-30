@@ -1,7 +1,6 @@
 package com.example.agente_cfe
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -21,9 +20,6 @@ import java.util.concurrent.atomic.AtomicReference
  * La sesión agrupa solicitudes para no cambiar de transporte a mitad de una sincronización.
  */
 class ApiNetworkClient(context: Context) {
-	// El HTTP interno sin cifrar se permite únicamente en builds debug.
-	private val isDebugBuild =
-		(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 	private val connectivityManager =
 		context.getSystemService(ConnectivityManager::class.java)
 			?: error("ConnectivityManager no disponible")
@@ -118,7 +114,7 @@ class ApiNetworkClient(context: Context) {
 				listOfNotNull(
 					baseUrl,
 					INTERNAL_API_BASE_URL,
-					INTERNAL_HTTP_API_BASE_URL.takeIf { isDebugBuild },
+					INTERNAL_HTTP_API_BASE_URL,
 				)
 			} else {
 				listOf(baseUrl)
@@ -177,15 +173,16 @@ class ApiNetworkClient(context: Context) {
 		token: String?,
 	): Pair<Int, String> {
 		val url = URL("$baseUrl$endpoint")
-		val isDebugInternalHttp = isDebugBuild &&
+		// El backend interno solo ofrece HTTP en esta IP y puerto; otros destinos exigen HTTPS.
+		val isInternalHttp =
 			url.protocol.equals("http", ignoreCase = true) &&
 			url.host == INTERNAL_API_HOST &&
 			url.port == INTERNAL_API_PORT
-		require(url.protocol.equals("https", ignoreCase = true) || isDebugInternalHttp) {
-			"Solo se permiten conexiones HTTPS, excepto HTTP interno en compilaciones debug."
+		require(url.protocol.equals("https", ignoreCase = true) || isInternalHttp) {
+			"Solo se permiten conexiones HTTPS, excepto HTTP al API interno configurado."
 		}
-		if (isDebugInternalHttp) {
-			Log.w(TAG, "Usando HTTP sin cifrar para la API interna en una compilación debug.")
+		if (isInternalHttp) {
+			Log.w(TAG, "Usando HTTP sin cifrar para la API interna en $INTERNAL_API_HOST:$INTERNAL_API_PORT.")
 		}
 		val connection = network.openConnection(url) as HttpURLConnection
 		try {
