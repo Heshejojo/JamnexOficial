@@ -310,6 +310,10 @@ python manage.py migrate
 python manage.py createsuperuser
 python manage.py runserver
 ```
+## Comandos importantes para Backend
+sudo systemctl status jamnex.service
+sudo systemctl restart jamnex.service
+sudo systemctl stop jamnex.service
 
 La API queda disponible normalmente en:
 
