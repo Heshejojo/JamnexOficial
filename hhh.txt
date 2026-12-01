@@ -1,5 +1,21 @@
-python -m pip install -r requirements.txt
-python -c "import django; print(django.get_version())"
-ls dispositivos/migrations/0005_mobileapprelease.py
-python manage.py migrate dispositivos 0005_mobileapprelease
-python manage.py showmigrations dispositivos
+sudo -u postgres psql -d jamnex
+
+SELECT datname, stats_reset
+FROM pg_stat_database
+WHERE datname = current_database();
+
+SELECT
+    schemaname,
+    relname AS tabla,
+    seq_scan,
+    idx_scan,
+    n_tup_ins AS insertados,
+    n_tup_upd AS actualizados,
+    n_tup_del AS eliminados,
+    n_live_tup AS filas_aproximadas,
+    pg_size_pretty(pg_total_relation_size(relid)) AS tamano
+FROM pg_stat_user_tables
+ORDER BY (seq_scan + idx_scan) ASC,
+         pg_total_relation_size(relid) DESC;
+         
+         
