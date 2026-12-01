@@ -1,4 +1,56 @@
-source .venv/bin/activate
-python -c "import django; print(django.get_version())"
-python manage.py migrate dispositivos 0005_mobileapprelease
+joseluis@debianpostgresdlspiloto:~/JamnexCFE/backend$ python3 -m venv .venv
+joseluis@debianpostgresdlspiloto:~/JamnexCFE/backend$ source .venv/bin/activate
+(.venv) joseluis@debianpostgresdlspiloto:~/JamnexCFE/backend$ ython manage.py migrate dispositivos 0005_mobileapprelease
 python manage.py showmigrations dispositivos
+bash: ython: orden no encontrada
+Traceback (most recent call last):
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 11, in main
+    from django.core.management import execute_from_command_line
+ModuleNotFoundError: No module named 'django'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 20, in <module>
+    main()
+    ~~~~^^
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 13, in main
+    raise ImportError(
+        "Couldn't import Django. Are you sure it's installed and available on your environment?"
+    ) from exc
+ImportError: Couldn't import Django. Are you sure it's installed and available on your environment?
+(.venv) joseluis@debianpostgresdlspiloto:~/JamnexCFE/backend$ python manage.py migrate dispositivos 0005_mobileapprelease
+python manage.py showmigrations dispositivos
+Traceback (most recent call last):
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 11, in main
+    from django.core.management import execute_from_command_line
+ModuleNotFoundError: No module named 'django'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 20, in <module>
+    main()
+    ~~~~^^
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 13, in main
+    raise ImportError(
+        "Couldn't import Django. Are you sure it's installed and available on your environment?"
+    ) from exc
+ImportError: Couldn't import Django. Are you sure it's installed and available on your environment?
+Traceback (most recent call last):
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 11, in main
+    from django.core.management import execute_from_command_line
+ModuleNotFoundError: No module named 'django'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 20, in <module>
+    main()
+    ~~~~^^
+  File "/home/joseluis/JamnexCFE/backend/manage.py", line 13, in main
+    raise ImportError(
+        "Couldn't import Django. Are you sure it's installed and available on your environment?"
+    ) from exc
+ImportError: Couldn't import Django. Are you sure it's installed and available on your environment?
+(.venv) joseluis@debianpostgresdlspiloto:~/JamnexCFE/backend$ 
