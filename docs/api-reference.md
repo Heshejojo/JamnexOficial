@@ -26,6 +26,23 @@ Authorization: Bearer <access-token>
 Content-Type: application/json
 ```
 
+## Publicación y descarga de actualizaciones Android
+
+Solo usuarios con rol `ADMIN` o superusuario pueden consultar y publicar
+versiones. La carga usa `multipart/form-data`; el backend limita el APK a
+100 MB, calcula SHA-256 y activa la versión más nueva.
+
+| Método | Ruta | Autenticación | Uso |
+|---|---|---|---|
+| GET/POST | `/api/mobile/releases/` | JWT de administrador | Lista versiones y publica un APK con `version_code`, `version_name`, `apk` y `release_notes`. |
+| GET | `/api/device/app-update/?current_version_code=16` | Token de dispositivo | Devuelve si hay una versión superior y sus metadatos de verificación. |
+| GET | `/api/device/app-update/<id>/download/` | Token de dispositivo | Descarga la APK activa como archivo. |
+
+El endpoint de consulta devuelve `download_endpoint` relativo a la base `/api`,
+así que el cliente lo concatena con `API_BASE_URL`. El dispositivo verifica el
+hash, el identificador de aplicación y el código de versión antes de abrir el
+instalador del sistema; Android solicita confirmación al usuario.
+
 ## Rutas del dispositivo Android
 
 Todas estas rutas usan:

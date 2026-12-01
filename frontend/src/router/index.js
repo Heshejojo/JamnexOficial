@@ -28,6 +28,12 @@ const routes = [
     meta: { requiresAuth: true, permiso: 'usuarios' },
   },
   {
+    path: '/actualizaciones',
+    name: 'actualizaciones',
+    component: () => import('../views/ActualizacionesView.vue'),
+    meta: { requiresAuth: true, adminOnly: true },
+  },
+  {
     path: '/zonas',
     name: 'zonas',
     component: () => import('../views/ZonasView.vue'),
@@ -57,6 +63,11 @@ router.beforeEach(async (to) => {
   // Se refresca el usuario antes de autorizar para no depender de permisos cacheados.
   if (to.meta.requiresAuth) await auth.fetchCurrentUser();
   if (to.meta.requiresAuth && !auth.token) return '/login';
+  if (
+    to.meta.adminOnly
+    && !auth.user?.is_superuser
+    && auth.user?.rol?.nombre?.toUpperCase() !== 'ADMIN'
+  ) return '/sin-acceso';
 
   const permission = to.meta.permiso;
   if (

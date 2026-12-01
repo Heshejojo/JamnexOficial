@@ -53,11 +53,14 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
   final SyncProvider _syncProvider = SyncProvider();
   static const MethodChannel _simChannel = MethodChannel('agente_cfe/sim');
   bool _isLoading = false;
+  bool _isCheckingUpdate = false;
   String _status = 'Pendiente';
   String _lastSync = 'Nunca';
   String? _identitySyncError;
   DeviceSnapshot? _snapshot;
   String? _serialOverride;
+  String? _downloadedUpdatePath;
+  Map<String, dynamic>? _availableUpdate;
   final Map<String, Map<String, dynamic>> _iccidOverrides = {};
 
   @override
@@ -86,6 +89,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     }
 
     await _collectAndSend();
+    await _checkForAppUpdate();
   }
 
   Future<void> _collectAndSend() async {
@@ -286,6 +290,111 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
         });
       }
     }
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    if (_isCheckingUpdate || !mounted) return;
+    setState(() {
+      _isCheckingUpdate = true;
+    });
+    try {
+      final currentVersionCode = await _apiService.getInstalledVersionCode();
+      final release = await _apiService.checkForAppUpdate(currentVersionCode);
+      if (release == null) return;
+
+      final apkPath = await _apiService.downloadAppUpdate(release);
+      if (!mounted) return;
+      setState(() {
+        _availableUpdate = release;
+        _downloadedUpdatePath = apkPath;
+      });
+      await _showAppUpdateDialog();
+    } on ApiException catch (error) {
+      debugPrint('No se pudo consultar o descargar la actualización: $error');
+      _showUpdateError(
+        'No se pudo descargar la actualización. Revisa la conexión e inténtalo de nuevo.',
+      );
+    } on PlatformException catch (error) {
+      debugPrint('Error nativo al comprobar la actualización: $error');
+      _showUpdateError(
+        'No se pudo comprobar la actualización en este momento.',
+      );
+    } on MissingPluginException catch (error) {
+      debugPrint(
+          'El canal Android de actualizaciones no está disponible: $error');
+    } on FormatException catch (error) {
+      debugPrint('Respuesta inválida al comprobar la actualización: $error');
+      _showUpdateError(
+          'El servidor devolvió datos de actualización inválidos.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCheckingUpdate = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _showAppUpdateDialog() async {
+    final update = _availableUpdate;
+    if (update == null || !mounted) return;
+    final shouldInstall = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Jamnex ${update['version_name']} está lista'),
+        content: Text(
+          update['release_notes'] is String &&
+                  (update['release_notes'] as String).trim().isNotEmpty
+              ? 'La actualización se descargó correctamente.\n\n${update['release_notes']}'
+              : 'La actualización se descargó correctamente y está lista para instalar.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Después'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Actualizar ahora'),
+          ),
+        ],
+      ),
+    );
+    if (shouldInstall == true) await _installDownloadedUpdate();
+  }
+
+  Future<void> _installDownloadedUpdate() async {
+    final apkPath = _downloadedUpdatePath;
+    if (apkPath == null) return;
+    try {
+      final installerOpened = await _apiService.installDownloadedApk(apkPath);
+      if (!installerOpened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Permite a Jamnex instalar aplicaciones desde esta fuente y vuelve a tocar Actualizar ahora.',
+            ),
+          ),
+        );
+      }
+    } on PlatformException catch (error) {
+      debugPrint('No se pudo abrir el instalador Android: $error');
+      _showUpdateError('Android no pudo abrir el instalador de la APK.');
+    } on MissingPluginException catch (error) {
+      debugPrint('El canal Android de instalación no está disponible: $error');
+      _showUpdateError(
+          'No está disponible la instalación de APK en este equipo.');
+    } on ApiException catch (error) {
+      debugPrint('Error preparando la instalación Android: $error');
+      _showUpdateError('No fue posible preparar la instalación.');
+    }
+  }
+
+  void _showUpdateError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   Future<void> _loadIdentityOverrides() async {
@@ -498,6 +607,30 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_downloadedUpdatePath != null) ...[
+                Card(
+                  color: const Color(0xFFEFF6FF),
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.system_update_alt_rounded,
+                      color: Color(0xFF1D4ED8),
+                    ),
+                    title: Text(
+                      'Jamnex ${_availableUpdate?['version_name']} está lista',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: const Text(
+                      'La APK se descargó y verificó. Android pedirá confirmar la instalación.',
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Actualizar ahora',
+                      onPressed: _installDownloadedUpdate,
+                      icon: const Icon(Icons.download_done_rounded),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               const Text(
                 'Consumo de datos',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
@@ -585,6 +718,25 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
                         label: Text(_isLoading
                             ? 'Sincronizando...'
                             : 'Sincronizar ahora'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            _isCheckingUpdate ? null : _checkForAppUpdate,
+                        icon: _isCheckingUpdate
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.system_update_alt_rounded),
+                        label: Text(_isCheckingUpdate
+                            ? 'Buscando actualización...'
+                            : 'Buscar actualización'),
                       ),
                     ),
                     const SizedBox(height: 18),

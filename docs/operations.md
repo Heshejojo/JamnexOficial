@@ -54,6 +54,7 @@ ALLOWED_HOSTS=localhost,127.0.0.1,jamnex-api.cfe.mx,10.14.64.15
 DATABASE_URL=postgresql://usuario:password@host/base?sslmode=require
 CORS_ALLOWED_ORIGINS=https://jamnex-api.cfe.mx
 CSRF_TRUSTED_ORIGINS=https://jamnex-api.cfe.mx,https://10.14.64.15
+MEDIA_ROOT=/var/lib/jamnex/media
 ```
 
 Si `DATABASE_URL` no existe, el proyecto usa SQLite local según la
@@ -66,17 +67,18 @@ VITE_API_BASE_URL=/api
 ```
 
 La URL compilada de Flutter se configura con el mecanismo
-`String.fromEnvironment` utilizado por `ApiService`. Debe proporcionarse al
-compilar, por ejemplo:
+`String.fromEnvironment` utilizado por `ApiService`. El cliente nativo móvil solo permite
+`http://10.14.64.15:8000/api`; compila con esa dirección mientras el backend
+solo esté disponible por HTTP en la red privada:
 
 ```powershell
-flutter build apk --dart-define=API_BASE_URL=https://jamnex-api.cfe.mx/api
+flutter build apk --release --dart-define=API_BASE_URL=http://10.14.64.15:8000/api
 ```
 
-El hostname es provisional hasta que Infraestructura confirme el nombre
-definitivo. El frontend usa `/api` relativo para ir al mismo origen HTTPS. El
-proxy Vite hacia Django por loopback y los orígenes HTTP locales de CORS solo se
-usan en desarrollo.
+No uses el ejemplo HTTPS con esta versión del cliente Android: el transporte
+nativo todavía restringe el host y puerto internos. El frontend usa `/api`
+relativo y el proxy Vite hacia Django por loopback solo se usa en desarrollo.
+La comunicación móvil por HTTP no es segura fuera de una red de confianza.
 
 Para configurar HTTPS de la API en Debian, certificados de prueba/CA de CFE y
 Nginx, consulta [`../backend/deploy/https.md`](../backend/deploy/https.md).
@@ -101,7 +103,37 @@ Esa migración reemplaza la unicidad `dispositivo + fecha` por
 `dispositivo + fecha + sim`. Debe ejecutarse antes de recibir nuevos consumos
 de equipos con dos SIMs.
 
-## 4. Despliegue
+## 4. Publicación de actualizaciones Android
+
+1. Aplicar las migraciones del backend.
+2. Configurar `MEDIA_ROOT` como un directorio persistente y respaldado en Debian.
+   Las APK se almacenan en `mobile/releases/`; no se sirven como archivos
+   públicos, la descarga requiere credencial de dispositivo.
+3. Mantener `client_max_body_size` de Nginx en al menos `110m`; el panel limita
+   las APK a 100 MB.
+4. En el panel, abrir **Actualizaciones** y publicar la APK con su
+   `versionCode`, nombre visible y notas. El código debe ser superior al
+   publicado; cada publicación nueva desactiva la anterior.
+5. La app móvil descarga al iniciar, verifica SHA-256, identificador y código
+   de versión, y muestra un diálogo. Android solicita por separado la
+   confirmación de instalación y, si hace falta, el permiso de instalar apps
+   desde Jamnex.
+
+La actualización solo puede reemplazar una instalación con el mismo
+identificador (`com.example.agente_cfe`) y una firma compatible. El build de
+release actual usa la clave de depuración predeterminada de Android, que no es
+adecuada como clave privada de producción. Las instalaciones existentes solo
+aceptarán APKs firmadas con el mismo certificado; cambiar a una clave estable
+distinta requerirá reinstalar la app en esos equipos antes de continuar con
+OTA.
+
+El backend móvil configurado actualmente usa HTTP en la red privada. Aunque
+Android comprueba la firma al instalar y la app compara SHA-256, HTTP no cifra
+ni autentica de forma independiente los metadatos de descarga. No distribuir
+actualizaciones por redes no confiables; habilitar HTTPS y una clave privada de
+publicación protegida antes de considerar seguro el despliegue general.
+
+## 5. Despliegue
 
 En producción:
 
@@ -118,7 +150,7 @@ En producción:
 
 No deben publicarse `.env`, tokens de dispositivo, claves JWT ni contraseñas.
 
-## 5. Diagnóstico de sincronización Android
+## 6. Diagnóstico de sincronización Android
 
 ### Síntoma: no reporta al conectar Wi-Fi o datos móviles
 
@@ -167,7 +199,7 @@ Revisar que la migración `0003_consumosyncstate_sim_scope` esté aplicada y que
 el registro se identifique por SIM. No se debe borrar manualmente el consumo
 antes de revisar el contador de sincronización.
 
-## 6. Verificación previa a una entrega
+## 7. Verificación previa a una entrega
 
 ```powershell
 # Backend
@@ -203,7 +235,7 @@ Validar manualmente:
 - Baja y reactivación de SIM.
 - Exportación mensual.
 
-## 7. Consideraciones de Android
+## 8. Consideraciones de Android
 
 `NetworkStatsManager` puede devolver cero o no devolver datos cuando Android no
 permite consultar estadísticas, falta acceso de uso, no se identifica la

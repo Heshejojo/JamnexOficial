@@ -8,6 +8,7 @@ import android.net.NetworkRequest
 import android.util.Log
 import org.json.JSONObject
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -109,44 +110,83 @@ class ApiNetworkClient(context: Context) {
 			payload: JSONObject,
 			token: String?,
 		): Pair<Int, String> {
-			// Usa únicamente el endpoint configurado; no intenta dominios ni rutas HTTPS alternas.
-			val baseUrls = listOf(baseUrl)
-			val networks = listOfNotNull(
-				cellular?.network?.get()?.let { "celular" to it },
-				wifi?.network?.get()?.let { "Wi-Fi" to it },
-			)
+			val networks = availableNetworks(baseUrl)
 			if (networks.isEmpty()) {
 				throw IOException("No hay una red celular ni Wi-Fi disponible para la API.")
 			}
 
 			var lastError: IOException? = null
-			for (candidateBaseUrl in baseUrls) {
-				val candidateNetworks = if (candidateBaseUrl == DEFAULT_API_BASE_URL) {
-					networks.sortedBy { if (it.first == "Wi-Fi") 0 else 1 }
-				} else {
-					networks
-				}
-				for ((label, network) in candidateNetworks) {
-					try {
-						Log.i(TAG, "Enviando $endpoint por $label a $candidateBaseUrl")
-						return postOnNetwork(
-							network,
-							candidateBaseUrl,
-							endpoint,
-							payload,
-							token,
-						)
-					} catch (error: IOException) {
-						Log.w(
-							TAG,
-							"Falló $endpoint por $label en $candidateBaseUrl: ${error.message}",
-							error,
-						)
-						lastError = error
-					}
+			for ((label, network) in networks) {
+				try {
+					Log.i(TAG, "Enviando $endpoint por $label a $baseUrl")
+					return postOnNetwork(network, baseUrl, endpoint, payload, token)
+				} catch (error: IOException) {
+					Log.w(TAG, "Falló $endpoint por $label: ${error.message}", error)
+					lastError = error
 				}
 			}
 			throw lastError ?: IOException("No se pudo enviar la solicitud a la API.")
+		}
+
+		fun get(
+			baseUrl: String,
+			endpoint: String,
+			token: String?,
+		): Pair<Int, String> {
+			val networks = availableNetworks(baseUrl)
+			if (networks.isEmpty()) {
+				throw IOException("No hay una red celular ni Wi-Fi disponible para la API.")
+			}
+
+			var lastError: IOException? = null
+			for ((label, network) in networks) {
+				try {
+					Log.i(TAG, "Consultando $endpoint por $label a $baseUrl")
+					return requestOnNetwork(network, baseUrl, endpoint, token, "GET")
+				} catch (error: IOException) {
+					Log.w(TAG, "Falló $endpoint por $label: ${error.message}", error)
+					lastError = error
+				}
+			}
+			throw lastError ?: IOException("No se pudo consultar la API.")
+		}
+
+		fun download(
+			baseUrl: String,
+			endpoint: String,
+			token: String?,
+			destination: File,
+		) {
+			val networks = availableNetworks(baseUrl)
+			if (networks.isEmpty()) {
+				throw IOException("No hay una red celular ni Wi-Fi disponible para la API.")
+			}
+
+			var lastError: IOException? = null
+			for ((label, network) in networks) {
+				try {
+					Log.i(TAG, "Descargando $endpoint por $label a $baseUrl")
+					downloadOnNetwork(network, baseUrl, endpoint, token, destination)
+					return
+				} catch (error: IOException) {
+					Log.w(TAG, "Falló la descarga por $label: ${error.message}", error)
+					lastError = error
+				}
+			}
+			throw lastError ?: IOException("No se pudo descargar la APK.")
+		}
+
+		private fun availableNetworks(baseUrl: String): List<Pair<String, Network>> {
+			// Usa únicamente el endpoint configurado; no intenta dominios ni rutas alternas.
+			val networks = listOfNotNull(
+				cellular?.network?.get()?.let { "celular" to it },
+				wifi?.network?.get()?.let { "Wi-Fi" to it },
+			)
+			return if (baseUrl == DEFAULT_API_BASE_URL) {
+				networks.sortedBy { if (it.first == "Wi-Fi") 0 else 1 }
+			} else {
+				networks
+			}
 		}
 
 		override fun close() {
@@ -164,21 +204,9 @@ class ApiNetworkClient(context: Context) {
 		payload: JSONObject,
 		token: String?,
 	): Pair<Int, String> {
-		val url = URL("$baseUrl$endpoint")
-		// Limita las conexiones a HTTP y al host/puerto donde está publicado el backend.
-		val isConfiguredApi =
-			url.protocol.equals("http", ignoreCase = true) &&
-			url.host == INTERNAL_API_HOST &&
-			url.port == INTERNAL_API_PORT
-		require(isConfiguredApi) {
-			"Solo se permiten conexiones HTTP al API interno configurado."
-		}
-		Log.w(TAG, "Usando HTTP sin cifrar para la API interna en $INTERNAL_API_HOST:$INTERNAL_API_PORT.")
-		val connection = network.openConnection(url) as HttpURLConnection
+		val connection = openApiConnection(network, baseUrl, endpoint)
 		try {
 			connection.requestMethod = "POST"
-			connection.connectTimeout = CONNECT_TIMEOUT_MS
-			connection.readTimeout = READ_TIMEOUT_MS
 			connection.doOutput = true
 			connection.setRequestProperty("Content-Type", "application/json")
 			if (token != null) connection.setRequestProperty("Authorization", "Device $token")
@@ -191,6 +219,78 @@ class ApiNetworkClient(context: Context) {
 			return status to body
 		} finally {
 			connection.disconnect()
+		}
+	}
+
+	private fun requestOnNetwork(
+		network: Network,
+		baseUrl: String,
+		endpoint: String,
+		token: String?,
+		method: String,
+	): Pair<Int, String> {
+		val connection = openApiConnection(network, baseUrl, endpoint)
+		try {
+			connection.requestMethod = method
+			if (token != null) connection.setRequestProperty("Authorization", "Device $token")
+			val status = connection.responseCode
+			val bodyStream = if (status in 200..299) connection.inputStream else connection.errorStream
+			val body = bodyStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+			return status to body
+		} finally {
+			connection.disconnect()
+		}
+	}
+
+	private fun downloadOnNetwork(
+		network: Network,
+		baseUrl: String,
+		endpoint: String,
+		token: String?,
+		destination: File,
+	) {
+		val connection = openApiConnection(network, baseUrl, endpoint)
+		val temporaryFile = File(destination.parentFile, "${destination.name}.part")
+		try {
+			connection.requestMethod = "GET"
+			if (token != null) connection.setRequestProperty("Authorization", "Device $token")
+			val status = connection.responseCode
+			if (status !in 200..299) {
+				val body = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+				throw IOException("La descarga respondió HTTP $status: $body")
+			}
+			connection.inputStream.use { input ->
+				temporaryFile.outputStream().use { output -> input.copyTo(output) }
+			}
+			if (!temporaryFile.renameTo(destination)) {
+				throw IOException("No se pudo guardar la APK descargada.")
+			}
+		} catch (error: IOException) {
+			temporaryFile.delete()
+			throw error
+		} finally {
+			connection.disconnect()
+		}
+	}
+
+	private fun openApiConnection(
+		network: Network,
+		baseUrl: String,
+		endpoint: String,
+	): HttpURLConnection {
+		val url = URL("$baseUrl$endpoint")
+		// Limita las conexiones a HTTP y al host/puerto donde está publicado el backend.
+		val isConfiguredApi =
+			url.protocol.equals("http", ignoreCase = true) &&
+			url.host == INTERNAL_API_HOST &&
+			url.port == INTERNAL_API_PORT
+		require(isConfiguredApi) {
+			"Solo se permiten conexiones HTTP al API interno configurado."
+		}
+		Log.w(TAG, "Usando HTTP sin cifrar para la API interna en $INTERNAL_API_HOST:$INTERNAL_API_PORT.")
+		return (network.openConnection(url) as HttpURLConnection).apply {
+			connectTimeout = CONNECT_TIMEOUT_MS
+			readTimeout = READ_TIMEOUT_MS
 		}
 	}
 

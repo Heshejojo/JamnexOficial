@@ -4,11 +4,14 @@ import hashlib
 import secrets
 from datetime import timedelta
 
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework import authentication, generics, permissions, status
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -21,8 +24,8 @@ from sims.history import close_missing, register_presence
 from sims.models import Sim, SimTransferConflict, normalize_iccid
 from operadores.models import Operador
 
-from .models import CredencialDispositivo, Dispositivo
-from .serializers import DeviceConsumptionSerializer, DeviceIdentitySerializer, DeviceNetworkSerializer, DeviceRegisterSerializer, DeviceSimSerializer, DeviceSimStatusSerializer, DeviceStatusSerializer, DispositivoEditSerializer, DispositivoSerializer
+from .models import CredencialDispositivo, Dispositivo, MobileAppRelease
+from .serializers import DeviceConsumptionSerializer, DeviceIdentitySerializer, DeviceNetworkSerializer, DeviceRegisterSerializer, DeviceSimSerializer, DeviceSimStatusSerializer, DeviceStatusSerializer, DispositivoEditSerializer, DispositivoSerializer, MobileAppReleaseSerializer
 from usuarios.permissions import RolePermission
 from auditoria.services import record_action
 
@@ -31,6 +34,47 @@ DEVICE_MODEL_FIELDS = {
     'fabricante', 'modelo', 'version_android', 'android_sdk',
     'imei_2', 'ram_total', 'almacenamiento_total',
 }
+
+
+class IsReleaseAdministrator(permissions.BasePermission):
+    """Restringe la publicación de APKs a superusuarios y administradores."""
+
+    message = 'Solo un administrador puede publicar actualizaciones móviles.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        role = getattr(getattr(user, 'rol', None), 'nombre', '').upper()
+        return bool(user and user.is_authenticated and (user.is_superuser or role == 'ADMIN'))
+
+
+class MobileAppReleaseAdminView(APIView):
+    """Lista versiones publicadas y recibe la APK de la siguiente versión."""
+
+    permission_classes = [IsReleaseAdministrator]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request):
+        releases = MobileAppRelease.objects.all()
+        return Response(MobileAppReleaseSerializer(releases, many=True).data)
+
+    def post(self, request):
+        serializer = MobileAppReleaseSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        release = serializer.save()
+        record_action(
+            request,
+            'PUBLICAR_ACTUALIZACION_MOVIL',
+            'dispositivos',
+            release.pk,
+            f'APK Jamnex {release.version_name} ({release.version_code}) publicada',
+        )
+        return Response(
+            MobileAppReleaseSerializer(release).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class DeviceAuthentication(authentication.BaseAuthentication):
@@ -54,6 +98,58 @@ class DeviceAuthentication(authentication.BaseAuthentication):
         credential.ultimo_uso = timezone.now()
         credential.save(update_fields=['ultimo_uso'])
         return credential.dispositivo, credential
+
+
+class DeviceAppUpdateCheckView(APIView):
+    """Informa a un dispositivo autenticado si existe una versión más reciente."""
+
+    authentication_classes = [DeviceAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        try:
+            current_version_code = int(request.query_params['current_version_code'])
+        except (KeyError, TypeError, ValueError):
+            raise ValidationError({'current_version_code': 'Indica un número de versión válido.'})
+        if current_version_code < 0:
+            raise ValidationError({'current_version_code': 'La versión no puede ser negativa.'})
+
+        release = MobileAppRelease.objects.filter(is_active=True).first()
+        if not release or release.version_code <= current_version_code:
+            return Response({'available': False})
+
+        return Response({
+            'available': True,
+            'version_code': release.version_code,
+            'version_name': release.version_name,
+            'release_notes': release.release_notes,
+            'sha256': release.sha256,
+            'file_size': release.apk.size,
+            'download_endpoint': f'/device/app-update/{release.pk}/download/',
+        })
+
+
+class DeviceAppUpdateDownloadView(APIView):
+    """Entrega la APK publicada solo a dispositivos con credencial válida."""
+
+    authentication_classes = [DeviceAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        release = get_object_or_404(MobileAppRelease, pk=pk, is_active=True)
+        try:
+            apk_file = release.apk.open('rb')
+        except OSError as error:
+            raise NotFound('El archivo de esta actualización no está disponible.') from error
+
+        response = FileResponse(
+            apk_file,
+            as_attachment=True,
+            filename=f'Jamnex-{release.version_code}.apk',
+            content_type='application/vnd.android.package-archive',
+        )
+        response['Content-Length'] = release.apk.size
+        return response
 
 
 class DeviceRegisterView(APIView):

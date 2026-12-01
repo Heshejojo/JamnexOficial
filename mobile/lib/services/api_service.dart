@@ -46,6 +46,128 @@ class ApiService {
     _deviceToken = preferences.getString('device_token');
   }
 
+  /// Lee el código instalado desde Android, que es el valor usado por el servidor.
+  Future<int> getInstalledVersionCode() async {
+    _requireAndroidUpdates();
+    final response = await _apiChannel.invokeMapMethod<String, dynamic>(
+      'appVersion',
+    );
+    final versionCode = response?['versionCode'];
+    if (versionCode is! num) {
+      throw const ApiException(
+        statusCode: 502,
+        message: 'Android no devolvió el código de versión instalado.',
+      );
+    }
+    return versionCode.toInt();
+  }
+
+  /// Consulta si el backend tiene una publicación superior a la versión instalada.
+  Future<Map<String, dynamic>?> checkForAppUpdate(
+      int currentVersionCode) async {
+    _requireAndroidUpdates();
+    final token = _deviceToken;
+    if (token == null || token.isEmpty) {
+      throw const ApiException(
+        statusCode: 401,
+        message: 'El dispositivo no está registrado.',
+      );
+    }
+    final response = await _apiChannel.invokeMapMethod<String, dynamic>(
+      'getJson',
+      {
+        'baseUrl': baseUrl,
+        'endpoint':
+            '/device/app-update/?current_version_code=$currentVersionCode',
+        'token': token,
+      },
+    );
+    final data = _decodeNativeResponse(response);
+    return data['available'] == true ? data : null;
+  }
+
+  /// Descarga y verifica el hash, package ID y código de versión antes de instalar.
+  Future<String> downloadAppUpdate(Map<String, dynamic> release) async {
+    _requireAndroidUpdates();
+    final token = _deviceToken;
+    final endpoint = release['download_endpoint'];
+    final versionCode = release['version_code'];
+    final sha256 = release['sha256'];
+    if (token == null ||
+        token.isEmpty ||
+        endpoint is! String ||
+        versionCode is! num ||
+        sha256 is! String) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'La información de la actualización está incompleta.',
+      );
+    }
+    final response = await _apiChannel.invokeMapMethod<String, dynamic>(
+      'downloadApk',
+      {
+        'baseUrl': baseUrl,
+        'endpoint': endpoint,
+        'token': token,
+        'versionCode': versionCode.toInt(),
+        'sha256': sha256,
+      },
+    );
+    final path = response?['path'];
+    if (path is! String || path.isEmpty) {
+      throw const ApiException(
+        statusCode: 502,
+        message: 'Android no devolvió la ubicación de la APK.',
+      );
+    }
+    return path;
+  }
+
+  /// Abre el instalador Android; la instalación siempre requiere confirmación del usuario.
+  Future<bool> installDownloadedApk(String path) async {
+    _requireAndroidUpdates();
+    final response = await _apiChannel.invokeMapMethod<String, dynamic>(
+      'installApk',
+      {'path': path},
+    );
+    if (response?['permissionRequired'] is! bool) {
+      throw const ApiException(
+        statusCode: 502,
+        message: 'Android no confirmó la apertura del instalador.',
+      );
+    }
+    return response!['permissionRequired'] != true;
+  }
+
+  void _requireAndroidUpdates() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      throw UnsupportedError(
+          'La actualización de APK solo está disponible en Android.');
+    }
+  }
+
+  Map<String, dynamic> _decodeNativeResponse(Map<String, dynamic>? response) {
+    if (response == null || response['statusCode'] is! int) {
+      throw const ApiException(
+        statusCode: 502,
+        message: 'Respuesta inválida del cliente de red Android.',
+      );
+    }
+    final statusCode = response['statusCode'] as int;
+    final body = response['body'] as String? ?? '';
+    if (statusCode < 200 || statusCode >= 300) {
+      throw ApiException(statusCode: statusCode, message: body);
+    }
+    final decoded = jsonDecode(body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 502,
+        message: 'La respuesta de actualización no tiene un formato válido.',
+      );
+    }
+    return decoded;
+  }
+
   /// Registra el equipo y conserva el token que autoriza sus siguientes reportes.
   Future<String> registerDevice(Map<String, dynamic> payload) async {
     final response = await _post('/device/register/', payload);

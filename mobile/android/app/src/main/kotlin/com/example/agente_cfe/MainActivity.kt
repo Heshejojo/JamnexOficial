@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.provider.Settings
 import android.app.AppOpsManager
 import android.os.Build
@@ -18,6 +19,8 @@ import android.os.StatFs
 import android.telephony.TelephonyManager
 import android.content.pm.ApplicationInfo
 import android.telephony.SubscriptionManager
+import android.util.Log
+import androidx.core.content.FileProvider
 import org.json.JSONObject
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -32,6 +35,9 @@ import androidx.work.workDataOf
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
@@ -48,6 +54,20 @@ class MainActivity : FlutterActivity() {
 	private var permissionRequestInProgress = false
 	private val apiNetworkSessionLock = Any()
 	private var apiNetworkSession: ApiNetworkClient.Session? = null
+
+	/** Calcula el SHA-256 del archivo en bloques sin cargar la APK completa a memoria. */
+	private fun sha256(file: File): String {
+		val digest = MessageDigest.getInstance("SHA-256")
+		FileInputStream(file).use { input ->
+			val buffer = ByteArray(64 * 1024)
+			while (true) {
+				val length = input.read(buffer)
+				if (length < 0) break
+				digest.update(buffer, 0, length)
+			}
+		}
+		return digest.digest().joinToString("") { "%02x".format(it) }
+	}
 
 	/** Consulta el permiso especial que habilita estadísticas de uso de red. */
 	private fun hasUsageAccess(): Boolean {
@@ -179,6 +199,24 @@ class MainActivity : FlutterActivity() {
 		super.configureFlutterEngine(flutterEngine)
 		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, apiChannelName).setMethodCallHandler { call, result ->
 			when (call.method) {
+				"appVersion" -> {
+					try {
+						val info = packageManager.getPackageInfo(packageName, 0)
+						val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+							info.longVersionCode
+						} else {
+							@Suppress("DEPRECATION")
+							info.versionCode.toLong()
+						}
+						result.success(mapOf(
+							"versionCode" to versionCode,
+							"versionName" to info.versionName,
+						))
+					} catch (error: Exception) {
+						result.error("app_version_failed", error.message, null)
+					}
+				}
+
 				// Una sesión fija las redes disponibles para varios POST consecutivos.
 				"beginNetworkSession" -> Thread {
 					try {
@@ -200,6 +238,132 @@ class MainActivity : FlutterActivity() {
 						apiNetworkSession = null
 					}
 					result.success(null)
+				}
+
+				"getJson" -> {
+					val baseUrl = call.argument<String>("baseUrl")
+					val endpoint = call.argument<String>("endpoint")
+					val token = call.argument<String>("token")
+					if (baseUrl.isNullOrBlank() || endpoint.isNullOrBlank() || token.isNullOrBlank()) {
+						result.error("invalid_api_request", "Faltan datos para la consulta autenticada.", null)
+						return@setMethodCallHandler
+					}
+					Thread {
+						try {
+							val session = synchronized(apiNetworkSessionLock) { apiNetworkSession }
+							val response = if (session != null) {
+								session.get(baseUrl, endpoint, token)
+							} else {
+								ApiNetworkClient(applicationContext).openSession().use {
+									it.get(baseUrl, endpoint, token)
+								}
+							}
+							result.success(mapOf("statusCode" to response.first, "body" to response.second))
+						} catch (error: Exception) {
+							result.error("api_request_failed", error.message, null)
+						}
+					}.start()
+				}
+
+				"downloadApk" -> {
+					val baseUrl = call.argument<String>("baseUrl")
+					val endpoint = call.argument<String>("endpoint")
+					val token = call.argument<String>("token")
+					val expectedHash = call.argument<String>("sha256")
+					val expectedVersionCode = call.argument<Number>("versionCode")?.toLong()
+					if (
+						baseUrl.isNullOrBlank() || endpoint.isNullOrBlank() ||
+						token.isNullOrBlank() || expectedHash.isNullOrBlank() ||
+						expectedVersionCode == null
+					) {
+						result.error("invalid_apk_download", "Faltan datos para descargar la actualización.", null)
+						return@setMethodCallHandler
+					}
+					Thread {
+						try {
+							val apk = File(cacheDir, "jamnex-update-$expectedVersionCode.apk")
+							if (!apk.exists() || sha256(apk) != expectedHash.lowercase()) {
+								apk.delete()
+								val session = synchronized(apiNetworkSessionLock) { apiNetworkSession }
+								if (session != null) {
+									session.download(baseUrl, endpoint, token, apk)
+								} else {
+									ApiNetworkClient(applicationContext).openSession().use {
+										it.download(baseUrl, endpoint, token, apk)
+									}
+								}
+							}
+							if (sha256(apk) != expectedHash.lowercase()) {
+								apk.delete()
+								error("La APK descargada no coincide con su SHA-256.")
+							}
+							val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+								?: error("El archivo descargado no es una APK válida.")
+							if (archive.packageName != packageName) {
+								apk.delete()
+								error("La APK pertenece a otra aplicación.")
+							}
+							val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+								archive.longVersionCode
+							} else {
+								@Suppress("DEPRECATION")
+								archive.versionCode.toLong()
+							}
+							if (archiveVersionCode != expectedVersionCode) {
+								apk.delete()
+								error("El código de versión de la APK no coincide con la publicación.")
+							}
+							result.success(mapOf("path" to apk.absolutePath))
+						} catch (error: Exception) {
+							Log.e("JamnexOTA", "No se pudo descargar o verificar la actualización.", error)
+							result.error("apk_download_failed", error.message, null)
+						}
+					}.start()
+				}
+
+				"installApk" -> {
+					val path = call.argument<String>("path")
+					if (path.isNullOrBlank()) {
+						result.error("invalid_apk_path", "No se indicó la APK descargada.", null)
+						return@setMethodCallHandler
+					}
+					try {
+						val apk = File(path).canonicalFile
+						val cacheDirectory = cacheDir.canonicalFile
+						if (!apk.path.startsWith(cacheDirectory.path + File.separator) || !apk.isFile) {
+							error("La APK no está dentro del almacenamiento privado de la aplicación.")
+						}
+						if (
+							Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+							!packageManager.canRequestPackageInstalls()
+						) {
+							startActivity(
+								Intent(
+									Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+									Uri.parse("package:$packageName"),
+								),
+							)
+							result.success(mapOf("permissionRequired" to true))
+							return@setMethodCallHandler
+						}
+						val apkUri = FileProvider.getUriForFile(
+							this,
+							"$packageName.fileprovider",
+							apk,
+						)
+						startActivity(
+							Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+								setDataAndType(
+									apkUri,
+									"application/vnd.android.package-archive",
+								)
+								flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+							},
+						)
+						result.success(mapOf("permissionRequired" to false))
+					} catch (error: Exception) {
+						result.error("apk_install_failed", error.message, null)
+					}
 				}
 
 				// Valida argumentos en el hilo de UI y hace el acceso de red en segundo plano.
