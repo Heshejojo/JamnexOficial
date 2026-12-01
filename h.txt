@@ -1,0 +1,1 @@
+\pset pager off; luego pega \d+ jmn_base.subprocesos, \d+ jmn_base.procesos_zona, \d+ jmn_base.areas_procesos_zona, \d+ jmn_priv.perfiles, \d+ jmn_priv.perfiles_menu y \d+ jmn_priv.usuarios_perfiles
