@@ -19,3 +19,21 @@ ORDER BY (seq_scan + idx_scan) ASC,
          pg_total_relation_size(relid) DESC;
          
 \d+ jmn_base.areas; \d+ jmn_base.areas_procesos_zona; \d+ jmn_base.procesos; \d+ jmn_base.procesos_zona; \d+ jmn_base.subprocesos; \d+ jmn_priv.menu_sistema; \d+ jmn_priv.perfiles; \d+ jmn_priv.perfiles_menu; \d+ jmn_priv.usuarios; \d+ jmn_priv.usuarios_perfiles; \d+ public.usuarios_usuario; \d+ public.usuarios_rol
+
+area_id     | bigint                 |              | not null | generated always as identity | plain          |            |              | id de la tabla y llave primaria
+ area_clave  | character varying(5)   |              | not null |                              | extended       |            |              | Clave del area a 5 caracteres ej: DC010 Zona Chihuahua
+ area_nombre | character varying(100) |              | not null |                              | extended       |            |              | Nombre descriptivo Zona Chihuahua
+ sp_id       | bigint                 |              | not null |                              | plain          |            |              | FK al subproceso, si es distribucion es una gerencia
+ sp_es_zona  | integer                |              |          |                              | plain          |            |              | Este campo indic
+a si es una zona = 1 o oficina divisional = 0+
+             |                        |              |          |                              |                |            |              |                 
+                                             +
+             |                        |   
+Índices:
+    "areas_pkey" PRIMARY KEY, btree (area_id)
+Restricciones de llave foránea:
+    "subproceso_fk" FOREIGN KEY (sp_id) REFERENCES jmn_base.subprocesos(sp_id) NOT VALID
+Referenciada por:
+    TABLE "jmn_base.areas_procesos_zona" CONSTRAINT "areas_procesos_zona_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
+    TABLE "jmn_priv.usuarios" CONSTRAINT "usuarios_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
+Método de acceso: heap
