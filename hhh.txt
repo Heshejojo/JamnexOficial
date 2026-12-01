@@ -1,1 +1,2 @@
-\d+ jmn_base.subprocesos.
+\d+ public.dispositivos_dispositivo 
+\d+ jmn_priv.usuarios
