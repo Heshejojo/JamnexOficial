@@ -1,0 +1,2 @@
+python manage.py migrate dispositivos 0005_mobileapprelease
+python manage.py showmigrations dispositivos
