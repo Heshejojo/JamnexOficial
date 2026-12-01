@@ -1,2 +1,4 @@
-python manage.py migrate dispositivos 0005_mobileapprelease
-python manage.py showmigrations dispositivos
+cd /ruta/real/de/JamnexOficial/backend
+python3 --version
+python3 manage.py migrate dispositivos 0005_mobileapprelease
+python3 manage.py showmigrations dispositivos
