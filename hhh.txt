@@ -18,4 +18,4 @@ FROM pg_stat_user_tables
 ORDER BY (seq_scan + idx_scan) ASC,
          pg_total_relation_size(relid) DESC;
          
-         
+\d+ jmn_base.areas; \d+ jmn_base.areas_procesos_zona; \d+ jmn_base.procesos; \d+ jmn_base.procesos_zona; \d+ jmn_base.subprocesos; \d+ jmn_priv.menu_sistema; \d+ jmn_priv.perfiles; \d+ jmn_priv.perfiles_menu; \d+ jmn_priv.usuarios; \d+ jmn_priv.usuarios_perfiles; \d+ public.usuarios_usuario; \d+ public.usuarios_rol
