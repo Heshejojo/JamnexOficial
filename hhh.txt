@@ -39,3 +39,12 @@ Referenciada por:
 Método de acceso: heap
 
 Ejecuta: \d+ jmn_base.procesos; \d+ jmn_base.subprocesos; \d+ jmn_base.procesos_zona; \d+ jmn_base.areas_procesos_zona; \d+ jmn_priv.usuarios; \d+ jmn_priv.perfiles; \d+ jmn_priv.perfiles_menu; \d+ jmn_priv.usuarios_perfiles; \d+ public.usuarios_usuario; \d+ public.usuarios_rol. Pega la salida o, si es mucha, empieza por jmn_priv.usuarios y jmn_base.subprocesos.
+
+ proc_id     | bigint                |              | not null | generated always as identity | plain          |            |              | id del proceso (identidad)
+ proc_clave  | character varying(1)  |              | not null |                              | extended       |            |              | Clave del proceso ej: D que equivale a Distribución
+ proc_nombre | character varying(50) |              | not null |                              | extended       |            |              | Nombre del proceso. ej: Distribución
+Índices:
+    "procesos_pk" PRIMARY KEY, btree (proc_id)
+Referenciada por:
+    TABLE "jmn_base.subprocesos" CONSTRAINT "subprocesos_fk" FOREIGN KEY (proc_id) REFERENCES jmn_base.procesos(proc_id)
+Método de acceso: heap
