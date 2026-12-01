@@ -37,3 +37,5 @@ Referenciada por:
     TABLE "jmn_base.areas_procesos_zona" CONSTRAINT "areas_procesos_zona_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
     TABLE "jmn_priv.usuarios" CONSTRAINT "usuarios_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
 Método de acceso: heap
+
+Ejecuta: \d+ jmn_base.procesos; \d+ jmn_base.subprocesos; \d+ jmn_base.procesos_zona; \d+ jmn_base.areas_procesos_zona; \d+ jmn_priv.usuarios; \d+ jmn_priv.perfiles; \d+ jmn_priv.perfiles_menu; \d+ jmn_priv.usuarios_perfiles; \d+ public.usuarios_usuario; \d+ public.usuarios_rol. Pega la salida o, si es mucha, empieza por jmn_priv.usuarios y jmn_base.subprocesos.
