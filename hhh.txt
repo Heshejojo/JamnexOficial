@@ -1,1 +1,35 @@
- \d+ jmn_priv.usuarios
+olumna      |          Tipo          | Ordenamiento | Nulable  |         Por omisión          | Almacenamiento | Compresión | Estadísticas |                                          Descripción                                           
+-------------------+------------------------+--------------+----------+------------------------------+----------------+------------+--------------+------------------------------------------------------------------------------------------------
+ usu_id            | bigint                 |              | not null | generated always as identity | plain          |            |              | id del usuario (identidad)
+ usu_usuario       | character varying(30)  |              | not null |                              | extended       |            |              | identificacion del usuario (puede ser un rpe en el caso de autentificacion por DA o no u otro)
+ usu_password      | character varying(256) |              |          |                              | extended       |            |              | Password encriptado en SHA 256
+ usu_nombre        | character varying(120) |              | not null |                              | extended       |            |              | Nombre del usuario (ej: Juan Pérez)
+ usu_dir_activo    | integer                |              | not null |                              | plain          |            |              | Indica si :
+ la autentificación será a través de directorio activo o no)
+ area_id           | bigint                 |              | not null |                              | plain          |            |              | Llave forá
+nea del área a la que pertence el usuario
+ usu_nivel         | integer                |              | not null |                              | plain          |            |              | Nivel del 
+usuario dentro de la plataforma, este nivel le dará acceso a modulos determinados
+ usu_correo        | character varying      |              |          |                              | extended       |            |              | Correo ele
+ctronico de la empresa
+ usu_password_hash | text                   |              |          |                              | extended       |            |              | Almacenará
+ la contraseña encriptada de l usuario con bcrypt 
+ usu_responsiva    | integer                |              | not null | 0                            | plain          |            |              | Significad
+o según valor                                                                       +
+                   |                        |              |          |                              |                |            |              |           
+                                                                                    +
+  
+                 |                        |              |          |                              |                |            |              | 1: Si tien:
+
+                 e responsiva y está activa                                                          +
+                   |                        |              |          |                              |                |            |              | 0: No tien
+e responsiva o está vencida
+ usu_externo       | integer                |              | not null | 0                            | plain          |            |              | Indica si 
+es un usuario externo, sin DA
+Índices:
+    "usuarios_pkey" PRIMARY KEY, btree (usu_id)
+Restricciones de llave foránea:
+    "usuarios_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
+Referenciada por:
+    TABLE "jmn_priv.usuarios_perfiles" CONSTRAINT "usuarios_perfiles_usu_id_fkey" FOREIGN KEY (usu_id) REFERENCES jmn_priv.usuarios(usu_id) NOT VALID
+Método de acceso: heap
