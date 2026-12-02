@@ -1,1 +1,7 @@
-sudo -u postgres psql -d jamnexdb -c "SELECT table_schema, count(*) AS tablas FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema IN ('public', 'jmn_base', 'jmn_priv') GROUP BY table_schema ORDER BY table_schema;"
+oseluis@debianpostgresdlspiloto:~/JamnexCFE$ sudo -u postgres psql -d jamnexdb -c "SELECT table_schema, count(*) AS tablas FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema IN ('public', 'jmn_base', 'jmn_priv') GROUP BY table_schema ORDER BY table_schema;"
+ table_schema | tablas 
+--------------+--------
+ jmn_base     |      5
+ jmn_priv     |      5
+ public       |     35
+(3 filas)
