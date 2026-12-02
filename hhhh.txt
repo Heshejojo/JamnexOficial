@@ -1,2 +1,16 @@
 cd ~/JamnexCFE
 sudo -u postgres psql -d jamnexdb -v ON_ERROR_STOP=1 -f bd/importar_catalogos_geograficos.sql
+
+sudo -u postgres psql -d jamnexdb -c "
+SELECT 'divisiones' AS tabla, count(*) FROM public.procesos
+UNION ALL
+SELECT 'zonas', count(*) FROM public.subprocesos
+UNION ALL
+SELECT 'departamentos', count(*) FROM public.areas;"
+
+sudo -u postgres psql -d jamnexdb -c "
+SELECT p.nombre AS division, count(s.id) AS zonas
+FROM public.procesos p
+LEFT JOIN public.subprocesos s ON s.proceso_id = p.id
+GROUP BY p.id, p.nombre
+ORDER BY p.nombre;"
