@@ -1,4 +1,3 @@
-SELECT current_user,
-       pg_get_userbyid(nspowner) AS propietario
-FROM pg_namespace
-WHERE nspname = 'jmn_base';
+pg_dump -h 127.0.0.1 -p 5432 -U adminpostgres -Fc -d jamnex -f "$HOME/jamnex_respaldo.dump"
+createdb -h 127.0.0.1 -p 5432 -U adminpostgres -T template0 jamnexdb
+pg_restore -h 127.0.0.1 -p 5432 -U adminpostgres --no-owner --no-privileges -d jamnexdb "$HOME/jamnex_respaldo.dump"
