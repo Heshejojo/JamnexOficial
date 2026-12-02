@@ -1,23 +1,6 @@
-WITH legacy AS (
-SELECT a.id, a.nombre AS area_nombre, s.nombre AS subproceso_nombre, p.nombre AS proceso_nombre
-FROM public.areas a
-LEFT JOIN public.subprocesos s ON s.id = a.subproceso_id
-LEFT JOIN public.procesos p ON p.id = s.proceso_id
-), base AS (
-SELECT a.area_id, a.area_nombre, s.sp_nombre AS subproceso_nombre, p.proc_nombre AS proceso_nombre
-FROM jmn_base.areas a
-LEFT JOIN jmn_base.subprocesos s ON s.sp_id = a.sp_id
-LEFT JOIN jmn_base.procesos p ON p.proc_id = s.proc_id
-)
-SELECT l.id AS public_area_id, l.proceso_nombre AS public_proceso,
-l.subproceso_nombre AS public_subproceso, l.area_nombre AS public_area,
-COUNT(b.area_id) AS coincidencias,
-string_agg(b.area_id::text, ', ' ORDER BY b.area_id) AS jmn_area_ids
-FROM legacy l
-LEFT JOIN base b
-ON lower(trim(b.area_nombre)) = lower(trim(l.area_nombre))
-AND lower(trim(b.subproceso_nombre)) IS NOT DISTINCT FROM lower(trim(l.subproceso_nombre))
-AND lower(trim(b.proceso_nombre)) IS NOT DISTINCT FROM lower(trim(l.proceso_nombre))
-GROUP BY l.id, l.proceso_nombre, l.subproceso_nombre, l.area_nombre
-HAVING COUNT(b.area_id) <> 1
-ORDER BY l.id;
+ERROR:  permiso denegado al esquema jmn_base
+LINE 8: FROM jmn_base.areas a
+             ^ 
+
+SQL state: 42501
+Character: 359
