@@ -3,6 +3,11 @@
 from rest_framework import serializers
 
 from dispositivos.models import Dispositivo
+from usuarios.location_access import (
+    LocationScopedSerializerMixin,
+    allowed_area_ids,
+    is_location_admin,
+)
 
 from .models import Area, Proceso, Subproceso
 
@@ -13,7 +18,7 @@ class ProcesoSerializer(serializers.ModelSerializer):
         fields = ['id', 'nombre', 'descripcion', 'activo']
 
 
-class SubprocesoSerializer(serializers.ModelSerializer):
+class SubprocesoSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer):
     proceso_id = serializers.PrimaryKeyRelatedField(
         source='proceso',
         queryset=Proceso.objects.filter(activo=True),
@@ -24,8 +29,16 @@ class SubprocesoSerializer(serializers.ModelSerializer):
         model = Subproceso
         fields = ['id', 'proceso_id', 'proceso_nombre', 'nombre', 'descripcion', 'activo']
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and not is_location_admin(request.user):
+            data['proceso_id'] = None
+            data['proceso_nombre'] = None
+        return data
 
-class AreaSerializer(serializers.ModelSerializer):
+
+class AreaSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer):
     subproceso_id = serializers.PrimaryKeyRelatedField(
         source='subproceso',
         queryset=Subproceso.objects.filter(activo=True, proceso__activo=True),
@@ -49,6 +62,21 @@ class AreaSerializer(serializers.ModelSerializer):
             'id', 'nombre', 'descripcion', 'activo', 'subproceso_id',
             'subproceso_nombre', 'proceso_nombre',
         ]
+        validators = []
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and not is_location_admin(request.user):
+            data['subproceso_id'] = None
+            data['subproceso_nombre'] = None
+            data['proceso_nombre'] = None
+            if request.user.tipo_acceso_ubicacion != 'departamento':
+                data['id'] = None
+                data['nombre'] = None
+                data['descripcion'] = None
+                data['activo'] = None
+        return data
 
     def validate(self, attrs):
         subproceso = attrs.get('subproceso', getattr(self.instance, 'subproceso', None))
@@ -56,10 +84,18 @@ class AreaSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'subproceso_id': 'Selecciona la zona a la que pertenece este departamento.'
             })
+        nombre = attrs.get('nombre', getattr(self.instance, 'nombre', None))
+        duplicates = Area.objects.filter(subproceso=subproceso, nombre=nombre)
+        if self.instance is not None:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise serializers.ValidationError({
+                'nombre': 'Ya existe un departamento con este nombre en la zona seleccionada.'
+            })
         return attrs
 
 
-class DispositivoZonaSerializer(serializers.ModelSerializer):
+class DispositivoZonaSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer):
     area_id = serializers.PrimaryKeyRelatedField(
         source='area',
         queryset=Area.objects.filter(activo=True, subproceso__activo=True, subproceso__proceso__activo=True),
@@ -84,3 +120,25 @@ class DispositivoZonaSerializer(serializers.ModelSerializer):
             'id', 'device_uuid', 'fabricante', 'modelo', 'area_id',
             'zona_nombre', 'division_nombre', 'distribucion_nombre',
         ]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get('request')
+        if request and not is_location_admin(request.user):
+            fields['area_id'].queryset = Area.objects.filter(
+                pk__in=allowed_area_ids(request.user),
+                activo=True,
+                subproceso__activo=True,
+                subproceso__proceso__activo=True,
+            )
+        return fields
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and not is_location_admin(request.user):
+            data['area_id'] = None
+            data['zona_nombre'] = None
+            data['division_nombre'] = None
+            data['distribucion_nombre'] = None
+        return data

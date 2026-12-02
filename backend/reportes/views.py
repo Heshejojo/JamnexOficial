@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from usuarios.permissions import DashboardPermission, RolePermission
+from usuarios.location_access import allowed_area_ids, filter_by_area
 from auditoria.services import record_action
 from consumos.models import Consumo
 from dispositivos.models import Dispositivo
@@ -63,17 +64,46 @@ class DashboardSummaryView(APIView):
         if month < 1 or month > 12:
             return Response({'detail': 'El mes debe estar entre 1 y 12.'}, status=400)
 
-        monthly = Consumo.objects.filter(periodo='diario', fecha__year=year, fecha__month=month)
+        monthly = filter_by_area(
+            Consumo.objects.filter(periodo='diario', fecha__year=year, fecha__month=month),
+            request.user,
+            'dispositivo__area_id',
+        )
         consumption = monthly.annotate(
             day=TruncDate('fecha', tzinfo=timezone.get_current_timezone())
-        ).values('day', 'sim_id').annotate(
+        ).values('day', 'sim_id', 'sim__dispositivo__area_id').annotate(
             consumo_datos_movil=Sum('consumo_datos_movil'),
         ).order_by('day', 'sim_id')
+        visible_area_ids = allowed_area_ids(request.user)
+        if visible_area_ids is None:
+            consumption_rows = list(consumption)
+        else:
+            visible_area_ids = set(visible_area_ids)
+            grouped_consumption = {}
+            for row in consumption:
+                sim_id = (
+                    row['sim_id']
+                    if row['sim__dispositivo__area_id'] in visible_area_ids
+                    else None
+                )
+                key = (row['day'], sim_id)
+                grouped_consumption[key] = grouped_consumption.get(key, 0) + (
+                    row['consumo_datos_movil'] or 0
+                )
+            consumption_rows = [
+                {
+                    'day': day,
+                    'sim_id': sim_id,
+                    'consumo_datos_movil': total,
+                }
+                for (day, sim_id), total in grouped_consumption.items()
+            ]
 
-        latest_battery = RegistroBateria.objects.filter(
+        latest_battery = filter_by_area(RegistroBateria.objects.all(), request.user, 'dispositivo__area_id').filter(
             dispositivo_id=OuterRef('pk')
         ).order_by('-fecha_hora')
-        devices = list(Dispositivo.objects.annotate(
+        visible_devices = filter_by_area(Dispositivo.objects.all(), request.user)
+        devices = list(visible_devices.annotate(
             battery_percent=Subquery(latest_battery.values('porcentaje')[:1]),
             battery_state=Subquery(latest_battery.values('estado')[:1]),
         ).values('id', 'modelo', 'device_uuid', 'activo', 'ultimo_contacto', 'battery_percent', 'battery_state'))
@@ -83,14 +113,15 @@ class DashboardSummaryView(APIView):
                 and device['ultimo_contacto']
                 and device['ultimo_contacto'] >= timezone.now() - timedelta(hours=72)
             )
-        sims = Sim.objects.select_related('operador').values('id', 'numero_telefonico', 'operador__nombre')
-        total_devices = Dispositivo.objects.count()
-        assigned_devices = Dispositivo.objects.filter(area__isnull=False).count()
+        visible_sims = filter_by_area(Sim.objects.all(), request.user, 'dispositivo__area_id')
+        sims = visible_sims.select_related('operador').values('id', 'numero_telefonico', 'operador__nombre')
+        total_devices = visible_devices.count()
+        assigned_devices = visible_devices.filter(area__isnull=False).count()
 
         return Response({
             'metrics': {
                 'devices': total_devices,
-                'sims': Sim.objects.count(),
+                'sims': visible_sims.count(),
                 'connected': sum(device['activo'] for device in devices),
                 'assigned_devices': assigned_devices,
                 'unassigned_devices': total_devices - assigned_devices,
@@ -111,7 +142,7 @@ class DashboardSummaryView(APIView):
                     'sim': row['sim_id'],
                     'consumo_datos_movil': row['consumo_datos_movil'] or 0,
                 }
-                for row in consumption
+                for row in consumption_rows
             ],
         })
 
@@ -127,14 +158,18 @@ class SimMonthlyExportView(APIView):
         if month < 1 or month > 12:
             return HttpResponse('El mes debe estar entre 1 y 12.', status=400)
 
-        sim = Sim.objects.select_related('dispositivo', 'operador').filter(pk=pk).first()
+        sim = filter_by_area(
+            Sim.objects.select_related('dispositivo', 'operador'),
+            request.user,
+            'dispositivo__area_id',
+        ).filter(pk=pk).first()
         if not sim:
             return HttpResponse('SIM no encontrada.', status=404)
 
         start, end = _month_range(year, month)
-        consumos = Consumo.objects.filter(
+        consumos = filter_by_area(Consumo.objects.filter(
             sim=sim, periodo='diario', fecha__date__gte=start, fecha__date__lt=end
-        )
+        ), request.user, 'dispositivo__area_id')
 
         por_dia = defaultdict(float)
         for item in consumos:
@@ -199,13 +234,17 @@ class DevicesMonthlyExportView(APIView):
 
         por_dia = defaultdict(float)
         total_por_dispositivo = defaultdict(float)
-        consumos = Consumo.objects.filter(periodo='diario', fecha__date__gte=start, fecha__date__lt=end)
+        consumos = filter_by_area(
+            Consumo.objects.filter(periodo='diario', fecha__date__gte=start, fecha__date__lt=end),
+            request.user,
+            'dispositivo__area_id',
+        )
         for item in consumos:
             dia = timezone.localtime(item.fecha).date()
             por_dia[(item.dispositivo_id, dia)] += item.consumo_datos_movil
             total_por_dispositivo[item.dispositivo_id] += item.consumo_datos_movil
 
-        dispositivos = list(Dispositivo.objects.all().order_by('id'))
+        dispositivos = list(filter_by_area(Dispositivo.objects.all(), request.user).order_by('id'))
         workbook = Workbook()
 
         # Hoja 1: resumen del mes por dispositivo

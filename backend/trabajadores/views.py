@@ -6,9 +6,10 @@ from .models import Trabajador
 from .serializers import TrabajadorSerializer
 from usuarios.permissions import RolePermission
 from auditoria.services import record_action
+from usuarios.location_access import AreaScopedQuerysetMixin
 
 
-class TrabajadorListCreateAPIView(generics.ListCreateAPIView):
+class TrabajadorListCreateAPIView(AreaScopedQuerysetMixin, generics.ListCreateAPIView):
     queryset = Trabajador.objects.select_related('area').all()
     serializer_class = TrabajadorSerializer
     permission_classes = [RolePermission]
@@ -18,7 +19,7 @@ class TrabajadorListCreateAPIView(generics.ListCreateAPIView):
         record_action(self.request, 'CREAR', 'trabajadores', worker.pk, 'Trabajador creado')
 
 
-class TrabajadorDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
+class TrabajadorDetailAPIView(AreaScopedQuerysetMixin, generics.RetrieveUpdateDestroyAPIView):
     queryset = Trabajador.objects.select_related('area').all()
     serializer_class = TrabajadorSerializer
     permission_classes = [RolePermission]

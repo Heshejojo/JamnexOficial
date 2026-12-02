@@ -2,6 +2,8 @@
 
 from rest_framework.permissions import BasePermission
 
+from .location_access import is_location_admin
+
 
 class DashboardPermission(BasePermission):
     """Permite consultar el resumen solo a roles o cuentas autorizados."""
@@ -79,3 +81,19 @@ class RolePermission(BasePermission):
         if role in {'CONSULTA', 'TRABAJADOR'}:
             return request.method in {'GET', 'HEAD', 'OPTIONS'}
         return False
+
+
+class LocationAdminWritePermission(RolePermission):
+    message = 'Solo un administrador puede modificar ubicaciones o asignaciones territoriales.'
+
+    def has_permission(self, request, view):
+        if request.method not in {'GET', 'HEAD', 'OPTIONS'} and not is_location_admin(request.user):
+            return False
+        return super().has_permission(request, view)
+
+
+class LocationAccessAdminPermission(BasePermission):
+    message = 'Solo un administrador puede consultar opciones para asignar accesos geográficos.'
+
+    def has_permission(self, request, view):
+        return is_location_admin(request.user)

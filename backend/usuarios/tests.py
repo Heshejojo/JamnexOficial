@@ -4,11 +4,15 @@ from unittest.mock import patch
 
 from django.apps import apps
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from areas.models import Area, Proceso, Subproceso
+from consumos.models import Consumo
 from dispositivos.models import Dispositivo
+from sims.models import Sim
+from trabajadores.models import Trabajador
 from usuarios.models import Rol, Usuario
 
 
@@ -347,3 +351,231 @@ class DeviceSecurityApiTest(TestCase):
             HTTP_AUTHORIZATION=f'Bearer {access}',
         )
         self.assertEqual(logout.status_code, 205)
+
+
+class LocationAccessApiTest(TestCase):
+    """Comprueba el alcance geográfico en catálogos y consultas operativas."""
+
+    def setUp(self):
+        self.division = Proceso.objects.create(nombre='División autorizada')
+        self.other_division = Proceso.objects.create(nombre='División externa')
+        self.zone = Subproceso.objects.create(nombre='Zona autorizada', proceso=self.division)
+        self.other_zone = Subproceso.objects.create(
+            nombre='Zona externa',
+            proceso=self.other_division,
+        )
+        self.department = Area.objects.create(nombre='Departamento autorizado', subproceso=self.zone)
+        self.other_department = Area.objects.create(
+            nombre='Departamento externo',
+            subproceso=self.other_zone,
+        )
+        self.device = Dispositivo.objects.create(
+            device_uuid='location-allowed-device',
+            area=self.department,
+        )
+        self.other_device = Dispositivo.objects.create(
+            device_uuid='location-outside-device',
+            area=self.other_department,
+        )
+        self.sim = Sim.objects.create(dispositivo=self.device, numero_telefonico='5551000001')
+        self.other_sim = Sim.objects.create(
+            dispositivo=self.other_device,
+            numero_telefonico='5551000002',
+        )
+        Consumo.objects.create(
+            dispositivo=self.device,
+            sim=self.sim,
+            fecha=timezone.now(),
+            periodo='diario',
+            consumo_datos_movil=10,
+        )
+        Consumo.objects.create(
+            dispositivo=self.other_device,
+            sim=self.other_sim,
+            fecha=timezone.now(),
+            periodo='diario',
+            consumo_datos_movil=20,
+        )
+        self.user = Usuario.objects.create_user(
+            username='location-reader',
+            email='location-reader@example.com',
+            password='test-password',
+            rol=Rol.objects.get(nombre='CONSULTA'),
+            tipo_acceso_ubicacion='division',
+            division_acceso=self.division,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_division_access_filters_catalogs_records_and_direct_ids(self):
+        divisions = self.client.get('/api/procesos/')
+        self.assertEqual([item['id'] for item in divisions.data], [self.division.pk])
+        self.assertEqual(self.client.get('/api/subprocesos/').data, [])
+        self.assertEqual(self.client.get('/api/areas/').data, [])
+
+        devices = self.client.get('/api/dispositivos/')
+        self.assertEqual([item['id'] for item in devices.data], [self.device.pk])
+        self.assertEqual(devices.data[0]['distribucion_nombre'], self.division.nombre)
+        self.assertIsNone(devices.data[0]['division_nombre'])
+        self.assertIsNone(devices.data[0]['zona_nombre'])
+
+        outside = self.client.get(f'/api/dispositivos/{self.other_device.pk}/')
+        self.assertEqual(outside.status_code, 404)
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/sims/').data],
+            [self.sim.pk],
+        )
+        self.assertEqual(
+            self.client.get(f'/api/sims/{self.other_sim.pk}/').status_code,
+            404,
+        )
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/consumos/').data],
+            [Consumo.objects.get(sim=self.sim).pk],
+        )
+        Trabajador.objects.create(
+            numero_empleado='LOCATION-IN-SCOPE',
+            nombre='Trabajador',
+            apellido_paterno='Autorizado',
+            area=self.department,
+        )
+        workers = self.client.get('/api/trabajadores/').data
+        self.assertEqual(len(workers), 1)
+        self.assertIsNone(workers[0]['area']['id'])
+        self.assertIsNone(workers[0]['area']['nombre'])
+        listed_user = next(
+            item for item in self.client.get('/api/usuarios/').data
+            if item['id'] == self.user.pk
+        )
+        self.assertIsNone(listed_user['tipo_acceso_ubicacion'])
+        self.assertIsNone(listed_user['division_acceso'])
+
+    def test_non_admin_cannot_reassign_another_users_location(self):
+        supervisor_role, _ = Rol.objects.get_or_create(nombre='SUPERVISOR')
+        supervisor = Usuario.objects.create_user(
+            username='location-supervisor',
+            email='location-supervisor@example.com',
+            password='test-password',
+            rol=supervisor_role,
+            permisos={'usuarios': True},
+            tipo_acceso_ubicacion='division',
+            division_acceso=self.division,
+        )
+        target = Usuario.objects.create_user(
+            username='location-target',
+            email='location-target@example.com',
+            password='test-password',
+            rol=Rol.objects.get(nombre='CONSULTA'),
+            tipo_acceso_ubicacion='division',
+            division_acceso=self.division,
+        )
+        self.client.force_authenticate(user=supervisor)
+        response = self.client.patch(
+            f'/api/usuarios/{target.pk}/',
+            {
+                'tipo_acceso_ubicacion': 'division',
+                'division_acceso': self.other_division.pk,
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        target.refresh_from_db()
+        self.assertEqual(target.division_acceso_id, self.division.pk)
+        role_change = self.client.patch(
+            f'/api/usuarios/{target.pk}/',
+            {'rol_id': Rol.objects.get(nombre='ADMIN').pk},
+            format='json',
+        )
+        self.assertEqual(role_change.status_code, 400)
+
+    def test_unassigned_user_gets_no_location_or_operational_records(self):
+        unassigned = Usuario.objects.create_user(
+            username='location-unassigned',
+            email='location-unassigned@example.com',
+            password='test-password',
+            rol=Rol.objects.get(nombre='CONSULTA'),
+        )
+        self.client.force_authenticate(user=unassigned)
+
+        self.assertEqual(self.client.get('/api/procesos/').data, [])
+        self.assertEqual(self.client.get('/api/dispositivos/').data, [])
+        self.assertEqual(
+            self.client.get('/api/dashboard/summary/').data['metrics']['devices'],
+            0,
+        )
+
+    def test_zone_and_department_access_hide_other_catalog_levels(self):
+        zone_user = Usuario.objects.create_user(
+            username='zone-reader',
+            email='zone-reader@example.com',
+            password='test-password',
+            rol=Rol.objects.get(nombre='CONSULTA'),
+            tipo_acceso_ubicacion='zona',
+            zona_acceso=self.zone,
+        )
+        self.client.force_authenticate(user=zone_user)
+        zone_catalog = self.client.get('/api/subprocesos/').data
+        self.assertEqual([item['id'] for item in zone_catalog], [self.zone.pk])
+        self.assertIsNone(zone_catalog[0]['proceso_id'])
+        self.assertEqual(self.client.get('/api/procesos/').data, [])
+        self.assertEqual(self.client.get('/api/areas/').data, [])
+        zone_device = self.client.get('/api/dispositivos/').data[0]
+        self.assertEqual(zone_device['division_nombre'], self.zone.nombre)
+        self.assertIsNone(zone_device['distribucion_nombre'])
+        self.assertIsNone(zone_device['zona_nombre'])
+
+        department_user = Usuario.objects.create_user(
+            username='department-reader',
+            email='department-reader@example.com',
+            password='test-password',
+            rol=Rol.objects.get(nombre='CONSULTA'),
+            tipo_acceso_ubicacion='departamento',
+            departamento_acceso=self.department,
+        )
+        self.client.force_authenticate(user=department_user)
+        department_catalog = self.client.get('/api/areas/').data
+        self.assertEqual([item['id'] for item in department_catalog], [self.department.pk])
+        self.assertEqual(department_catalog[0]['nombre'], self.department.nombre)
+        self.assertIsNone(department_catalog[0]['subproceso_id'])
+        self.assertEqual(self.client.get('/api/subprocesos/').data, [])
+        self.assertEqual(self.client.get('/api/procesos/').data, [])
+
+    def test_admin_can_assign_an_existing_division_to_a_user(self):
+        admin = Usuario.objects.create_superuser(
+            username='location-admin',
+            email='location-admin@example.com',
+            password='test-password',
+        )
+        assigned_division = Proceso.objects.create(nombre='División asignada al usuario')
+        self.client.force_authenticate(user=admin)
+        options = self.client.get('/api/usuarios/location-options/')
+        self.assertEqual(options.status_code, 200)
+        self.assertIn(
+            {'id': assigned_division.pk, 'nombre': assigned_division.nombre},
+            options.data['divisions'],
+        )
+        response = self.client.post('/api/usuarios/', {
+            'username': 'assigned-user',
+            'email': 'assigned-user@example.com',
+            'password': 'test-password',
+            'rol_id': Rol.objects.get(nombre='CONSULTA').pk,
+            'permisos': {},
+            'tipo_acceso_ubicacion': 'division',
+            'division_acceso': assigned_division.pk,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201, response.data)
+        assigned = Usuario.objects.get(username='assigned-user')
+        self.assertEqual(assigned.tipo_acceso_ubicacion, 'division')
+        self.assertEqual(assigned.division_acceso_id, assigned_division.pk)
+        unassigned_division = Proceso.objects.create(nombre='División sin asignaciones')
+        deletion = self.client.delete(f'/api/procesos/{unassigned_division.pk}/')
+        self.assertEqual(deletion.status_code, 204)
+        protected = self.client.delete(f'/api/procesos/{assigned_division.pk}/')
+        self.assertEqual(protected.status_code, 400)
+        self.assertTrue(Proceso.objects.filter(pk=assigned_division.pk).exists())
+
+    def test_non_admin_cannot_fetch_location_assignment_options(self):
+        response = self.client.get('/api/usuarios/location-options/')
+        self.assertEqual(response.status_code, 403)

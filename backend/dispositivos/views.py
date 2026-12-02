@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Count, Q, Sum
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import authentication, generics, permissions, status
 from rest_framework.exceptions import NotFound, ValidationError
@@ -24,6 +25,7 @@ from operadores.models import Operador
 from .models import CredencialDispositivo, Dispositivo
 from .serializers import DeviceConsumptionSerializer, DeviceIdentitySerializer, DeviceNetworkSerializer, DeviceRegisterSerializer, DeviceSimSerializer, DeviceSimStatusSerializer, DeviceStatusSerializer, DispositivoEditSerializer, DispositivoSerializer
 from usuarios.permissions import RolePermission
+from usuarios.location_access import filter_by_area
 from auditoria.services import record_action
 
 
@@ -499,7 +501,10 @@ class DeviceRevokeView(APIView):
     permission_classes = [RolePermission]
 
     def post(self, request, pk):
-        device = Dispositivo.objects.get(pk=pk)
+        device = get_object_or_404(
+            filter_by_area(Dispositivo.objects.all(), request.user),
+            pk=pk,
+        )
         credential = getattr(device, 'credencial', None)
         if credential:
             credential.revocado = True
@@ -536,7 +541,7 @@ class DispositivoListCreateAPIView(generics.ListCreateAPIView):
     permission_classes = [RolePermission]
 
     def get_queryset(self):
-        return dispositivos_queryset()
+        return filter_by_area(dispositivos_queryset(), self.request.user)
 
 
 class DispositivoDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
@@ -545,7 +550,7 @@ class DispositivoDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [RolePermission]
 
     def get_queryset(self):
-        return dispositivos_queryset()
+        return filter_by_area(dispositivos_queryset(), self.request.user)
 
     def get_serializer_class(self):
         if self.request.method in {'PUT', 'PATCH'}:

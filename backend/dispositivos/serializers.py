@@ -2,6 +2,11 @@
 
 from rest_framework import serializers
 
+from usuarios.location_access import (
+    LocationScopedSerializerMixin,
+    get_location_assignment,
+    is_location_admin,
+)
 from .models import AsignacionDispositivo, Dispositivo
 
 
@@ -24,6 +29,24 @@ class DispositivoSerializer(serializers.ModelSerializer):
         read_only_fields = [
             'sim_count_reported', 'sims_reported_at', 'created_at', 'updated_at',
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and not is_location_admin(request.user):
+            access = get_location_assignment(request.user)
+            data['zona_nombre'] = None
+            data['division_nombre'] = None
+            data['distribucion_nombre'] = None
+            if access:
+                access_type, location = access
+                field = {
+                    'division': 'distribucion_nombre',
+                    'zona': 'division_nombre',
+                    'departamento': 'zona_nombre',
+                }[access_type]
+                data[field] = location.nombre
+        return data
 
 
 class DispositivoEditSerializer(serializers.ModelSerializer):
@@ -130,7 +153,7 @@ class DeviceSimStatusSerializer(serializers.Serializer):
     )
 
 
-class AsignacionDispositivoSerializer(serializers.ModelSerializer):
+class AsignacionDispositivoSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = AsignacionDispositivo
         fields = ['id', 'dispositivo', 'trabajador', 'fecha_asignacion', 'fecha_finalizacion', 'activo']

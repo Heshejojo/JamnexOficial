@@ -19,11 +19,11 @@
     <p v-if="actionSuccess" class="success-banner" role="status">{{ actionSuccess }}</p>
     <p v-if="actionError" class="error-banner" role="alert">{{ actionError }}</p>
 
-    <section class="hierarchy-grid" aria-label="Catálogo de ubicaciones">
+    <section v-if="isLocationAdmin" class="hierarchy-grid" aria-label="Catálogo de ubicaciones">
       <article class="hierarchy-card">
         <div class="card-heading">
           <div><span class="step-number">1</span><div><h3>Divisiones</h3><small>{{ activeProcesses.length }} activas</small></div></div>
-          <button v-if="!auth.isReadOnly" class="add-btn" type="button" @click="openCreate('proceso')"><Plus class="ui-icon" aria-hidden="true" />Agregar</button>
+          <button v-if="isLocationAdmin" class="add-btn" type="button" @click="openCreate('proceso')"><Plus class="ui-icon" aria-hidden="true" />Agregar</button>
         </div>
         <div v-if="!processes.length" class="empty-state">Agrega la primera división para comenzar.</div>
         <div
@@ -37,9 +37,9 @@
             <ChevronRight class="ui-icon chevron" aria-hidden="true" />
           </button>
           <span class="row-tools">
-            <button v-if="!auth.isReadOnly" type="button" title="Editar división" aria-label="Editar división" @click="openEdit('proceso', process)"><Pencil class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="!auth.isReadOnly" type="button" :class="process.activo ? 'toggle-active' : 'toggle-inactive'" :title="process.activo ? 'Desactivar' : 'Activar'" :aria-label="`${process.activo ? 'Desactivar' : 'Activar'} división`" @click="toggleActive('proceso', process)"><component :is="process.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="!auth.isReadOnly" class="delete-item" type="button" title="Eliminar división" aria-label="Eliminar división" @click="deleteCatalog('proceso', process)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" type="button" title="Editar división" aria-label="Editar división" @click="openEdit('proceso', process)"><Pencil class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" type="button" :class="process.activo ? 'toggle-active' : 'toggle-inactive'" :title="process.activo ? 'Desactivar' : 'Activar'" :aria-label="`${process.activo ? 'Desactivar' : 'Activar'} división`" @click="toggleActive('proceso', process)"><component :is="process.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" class="delete-item" type="button" title="Eliminar división" aria-label="Eliminar división" @click="deleteCatalog('proceso', process)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
           </span>
         </div>
       </article>
@@ -48,7 +48,7 @@
         <div class="card-heading">
           <div><span class="step-number">2</span><div><h3>Zonas</h3><small>{{ selectedProcess?.nombre || 'Elige una división' }}</small></div></div>
           <button
-            v-if="!auth.isReadOnly"
+            v-if="isLocationAdmin"
             class="add-btn"
             type="button"
             :disabled="!selectedProcess || !selectedProcess.activo"
@@ -68,9 +68,9 @@
             <ChevronRight class="ui-icon chevron" aria-hidden="true" />
           </button>
           <span class="row-tools">
-            <button v-if="!auth.isReadOnly" type="button" title="Editar zona" aria-label="Editar zona" @click="openEdit('subproceso', division)"><Pencil class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="!auth.isReadOnly" type="button" :class="division.activo ? 'toggle-active' : 'toggle-inactive'" :title="division.activo ? 'Desactivar' : 'Activar'" :aria-label="`${division.activo ? 'Desactivar' : 'Activar'} zona`" @click="toggleActive('subproceso', division)"><component :is="division.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="!auth.isReadOnly" class="delete-item" type="button" title="Eliminar zona" aria-label="Eliminar zona" @click="deleteCatalog('subproceso', division)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" type="button" title="Editar zona" aria-label="Editar zona" @click="openEdit('subproceso', division)"><Pencil class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" type="button" :class="division.activo ? 'toggle-active' : 'toggle-inactive'" :title="division.activo ? 'Desactivar' : 'Activar'" :aria-label="`${division.activo ? 'Desactivar' : 'Activar'} zona`" @click="toggleActive('subproceso', division)"><component :is="division.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" class="delete-item" type="button" title="Eliminar zona" aria-label="Eliminar zona" @click="deleteCatalog('subproceso', division)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
           </span>
         </div>
       </article>
@@ -79,7 +79,7 @@
         <div class="card-heading">
           <div><span class="step-number">3</span><div><h3>Departamentos</h3><small>{{ selectedSubproceso?.nombre || 'Elige una zona' }}</small></div></div>
           <button
-            v-if="!auth.isReadOnly"
+            v-if="isLocationAdmin"
             class="add-btn"
             type="button"
             :disabled="!selectedSubproceso || !selectedSubproceso.activo"
@@ -99,15 +99,22 @@
             <ChevronRight class="ui-icon chevron" aria-hidden="true" />
           </button>
           <span class="row-tools">
-            <button v-if="!auth.isReadOnly" type="button" title="Editar departamento" aria-label="Editar departamento" @click="openEdit('area', area)"><Pencil class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="!auth.isReadOnly" type="button" :class="area.activo ? 'toggle-active' : 'toggle-inactive'" :title="area.activo ? 'Desactivar' : 'Activar'" :aria-label="`${area.activo ? 'Desactivar' : 'Activar'} departamento`" @click="toggleActive('area', area)"><component :is="area.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="!auth.isReadOnly" class="delete-item" type="button" title="Eliminar departamento" aria-label="Eliminar departamento" @click="deleteCatalog('area', area)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" type="button" title="Editar departamento" aria-label="Editar departamento" @click="openEdit('area', area)"><Pencil class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" type="button" :class="area.activo ? 'toggle-active' : 'toggle-inactive'" :title="area.activo ? 'Desactivar' : 'Activar'" :aria-label="`${area.activo ? 'Desactivar' : 'Activar'} departamento`" @click="toggleActive('area', area)"><component :is="area.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
+            <button v-if="isLocationAdmin" class="delete-item" type="button" title="Eliminar departamento" aria-label="Eliminar departamento" @click="deleteCatalog('area', area)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
           </span>
         </div>
       </article>
     </section>
 
-    <section class="devices-panel">
+    <section v-else class="assigned-location-panel">
+      <p class="eyebrow">Acceso geográfico autorizado</p>
+      <h3>{{ accessTypeLabel }}</h3>
+      <p v-if="assignedLocation">{{ assignedLocation.nombre }}</p>
+      <p v-else>Tu cuenta no tiene una ubicación asignada. Solicita al administrador que configure el acceso.</p>
+    </section>
+
+    <section v-if="isLocationAdmin" class="devices-panel">
       <div class="devices-heading">
         <div>
           <p class="eyebrow">Asignación de terminales</p>
@@ -118,7 +125,7 @@
           <p v-else class="panel-caption">Elige un departamento arriba para consultar o asignar terminales.</p>
         </div>
         <button
-          v-if="selectedArea && !auth.isReadOnly"
+          v-if="selectedArea && isLocationAdmin"
           class="primary-btn"
           type="button"
           :disabled="!selectedArea.activo || loading"
@@ -148,7 +155,7 @@
             {{ device.en_linea ? 'En línea' : 'Fuera de línea' }}
           </span>
           <button
-            v-if="!auth.isReadOnly"
+            v-if="isLocationAdmin"
             class="link-button"
             type="button"
             :disabled="assigningIds.includes(device.id)"
@@ -158,7 +165,7 @@
       </div>
       <div v-else-if="selectedArea" class="empty-state large-empty">
         No hay terminales asignadas a este departamento todavía.
-        <button v-if="!auth.isReadOnly" class="text-button" type="button" @click="openAssignment">Asignar una terminal</button>
+        <button v-if="isLocationAdmin" class="text-button" type="button" @click="openAssignment">Asignar una terminal</button>
       </div>
     </section>
 
@@ -256,6 +263,26 @@ const deviceQuery = ref('');
 const selectedDeviceIds = ref([]);
 const assigningIds = ref([]);
 const savingAssignment = ref(false);
+
+const isLocationAdmin = computed(() => {
+  const role = auth.user?.rol?.nombre?.toUpperCase();
+  return role === 'ADMIN' || (auth.user?.is_superuser && role !== 'CONSULTA');
+});
+const accessTypeLabel = computed(() => ({
+  division: 'División asignada',
+  zona: 'Zona asignada',
+  departamento: 'Departamento asignado',
+}[auth.user?.tipo_acceso_ubicacion] || 'Sin acceso asignado'));
+const assignedLocation = computed(() => {
+  const type = auth.user?.tipo_acceso_ubicacion;
+  const options = {
+    division: processes.value,
+    zona: subprocesos.value,
+    departamento: areas.value,
+  }[type] || [];
+  const id = auth.user?.[`${type}_acceso`];
+  return options.find((location) => location.id === id) || null;
+});
 
 const canViewDevices = computed(() => auth.user?.is_superuser
   || auth.user?.rol?.nombre?.toUpperCase() === 'CONSULTA'
@@ -618,6 +645,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .row-tools button:focus-visible, .catalog-select:focus-visible, .add-btn:focus-visible, .primary-btn:focus-visible, .link-button:focus-visible { outline: 3px solid rgba(30,155,72,.24); outline-offset: 2px; }
 .empty-state { min-height: 118px; border: 1px dashed #DCE3EE; border-radius: 10px; background: #FAFBFD; line-height: 1.55; }
 .devices-panel { padding: 20px; }
+.assigned-location-panel { padding: 24px; border: 1px solid #DCE3EE; border-radius: 12px; background: #fff; }
+.assigned-location-panel h3 { margin: 0 0 8px; color: #121A2B; }
+.assigned-location-panel p:last-child { margin-bottom: 0; color: #5B6B82; }
 .devices-heading { margin-bottom: 16px; padding-bottom: 15px; border-bottom: 1px solid #EEF1F5; }
 .devices-heading h3 { font-size: 1.12rem; letter-spacing: -.02em; }
 .panel-caption { font-size: .78rem; }

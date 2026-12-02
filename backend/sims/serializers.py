@@ -3,12 +3,20 @@
 from rest_framework import serializers
 from django.db import transaction
 
+from dispositivos.models import Dispositivo
 from operadores.models import Operador
+from trabajadores.models import Trabajador
+from usuarios.location_access import (
+    LocationScopedSerializerMixin,
+    allowed_area_ids,
+    filter_by_area,
+    is_location_admin,
+)
 from .models import AsignacionSim, Sim, SimTransferConflict
 from .models import normalize_iccid
 
 
-class SimSerializer(serializers.ModelSerializer):
+class SimSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer):
     operador = serializers.PrimaryKeyRelatedField(
         queryset=Operador.objects.all(),
         required=False,
@@ -20,18 +28,45 @@ class SimSerializer(serializers.ModelSerializer):
     dispositivos_count = serializers.SerializerMethodField()
     dispositivos_historial = serializers.SerializerMethodField()
 
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get('request')
+        if request and not is_location_admin(request.user):
+            fields['dispositivo'].queryset = filter_by_area(
+                Dispositivo.objects.all(), request.user
+            )
+        return fields
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        if (
+            request
+            and not is_location_admin(request.user)
+            and attrs.get('dispositivo') is None
+        ):
+            raise serializers.ValidationError({
+                'dispositivo': 'Asigna la SIM a un dispositivo dentro de tu ubicación autorizada.'
+            })
+        return attrs
+
+    def _visible_history(self, obj):
+        request = self.context.get('request')
+        if request is None:
+            return obj.historial.all()
+        return filter_by_area(obj.historial.all(), request.user, 'dispositivo__area_id')
+
     def get_detectada(self, obj):
-        return obj.historial.filter(hasta__isnull=True).exists()
+        return self._visible_history(obj).filter(hasta__isnull=True).exists()
 
     def get_ultimo_reporte(self, obj):
-        record = obj.historial.order_by('-ultimo_reporte', '-desde').first()
+        record = self._visible_history(obj).order_by('-ultimo_reporte', '-desde').first()
         return record.ultimo_reporte.isoformat() if record and record.ultimo_reporte else None
 
     def get_dispositivos_count(self, obj):
-        return obj.historial.values('dispositivo_id').distinct().count()
+        return self._visible_history(obj).values('dispositivo_id').distinct().count()
 
     def get_dispositivos_historial(self, obj):
-        records = obj.historial.values('dispositivo_id', 'hasta')
+        records = self._visible_history(obj).values('dispositivo_id', 'hasta')
         devices = {}
         for record in records:
             device_id = record['dispositivo_id']
@@ -45,7 +80,7 @@ class SimSerializer(serializers.ModelSerializer):
                 obj.dispositivo_id,
                 {'dispositivo': obj.dispositivo_id, 'detectada': False},
             )
-            current['detectada'] = current['detectada'] or obj.historial.filter(
+            current['detectada'] = current['detectada'] or self._visible_history(obj).filter(
                 dispositivo_id=obj.dispositivo_id,
                 hasta__isnull=True,
             ).exists()
@@ -82,6 +117,11 @@ class SimEditSerializer(serializers.ModelSerializer):
         )
 
         if duplicate is not None:
+            request = self.context.get('request')
+            if request and not is_location_admin(request.user):
+                raise serializers.ValidationError({
+                    'iccid': 'Esta SIM ya está registrada. Solicita a un administrador que resuelva la duplicidad.'
+                })
             from consumos.models import Consumo, ConsumoSyncState
             from redes.models import RegistroRed
 
@@ -127,7 +167,23 @@ class SimTransferConflictSerializer(serializers.ModelSerializer):
         return self._device_name(conflict.target_device)
 
 
-class AsignacionSimSerializer(serializers.ModelSerializer):
+class AsignacionSimSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = AsignacionSim
         fields = ['id', 'sim', 'dispositivo', 'trabajador', 'slot', 'fecha_asignacion', 'fecha_finalizacion', 'activo']
+
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get('request')
+        if request and not is_location_admin(request.user):
+            area_ids = allowed_area_ids(request.user)
+            fields['sim'].queryset = filter_by_area(
+                Sim.objects.all(), request.user, 'dispositivo__area_id'
+            )
+            fields['dispositivo'].queryset = Dispositivo.objects.filter(
+                area_id__in=area_ids
+            )
+            fields['trabajador'].queryset = Trabajador.objects.filter(
+                area_id__in=area_ids
+            )
+        return fields

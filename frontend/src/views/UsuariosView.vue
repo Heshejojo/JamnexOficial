@@ -25,6 +25,24 @@
               <option v-for="role in assignableRoles" :key="role.id" :value="role.id">{{ roleLabel(role.nombre) }}</option>
             </select>
           </label>
+          <label v-if="canManageLocationAccess" class="role-lock">
+            <span>Tipo de acceso geográfico</span>
+            <select v-model="form.tipo_acceso_ubicacion">
+              <option value="">Sin asignación (sin acceso geográfico)</option>
+              <option value="division">División</option>
+              <option value="zona">Zona</option>
+              <option value="departamento">Departamento</option>
+            </select>
+          </label>
+          <label v-if="canManageLocationAccess && form.tipo_acceso_ubicacion" class="role-lock">
+            <span>Ubicación asignada</span>
+            <select v-model="selectedLocationId" required>
+              <option value="">Selecciona una ubicación</option>
+              <option v-for="location in availableLocations" :key="location.id" :value="location.id">
+                {{ location.nombre }}
+              </option>
+            </select>
+          </label>
           <div class="permissions">
             <span class="field-label">Permisos de acceso</span>
             <label v-for="permission in permissionOptions" :key="permission.key">
@@ -62,6 +80,7 @@
               <div class="permission-list">
                 <span v-for="permission in visiblePermissions(item)" :key="permission.key">{{ permission.label }}</span>
               </div>
+              <small v-if="canManageLocationAccess" class="assigned-location">{{ locationLabel(item) }}</small>
             </div>
             <span class="user-status" :class="item.activo ? 'active' : 'inactive'">
               <component :is="item.activo ? CircleCheck : CircleX" class="ui-icon status-icon" aria-hidden="true" />
@@ -84,8 +103,15 @@ import api from '../services/api';
 import { useAuthStore } from '../stores/auth';
 
 const auth = useAuthStore();
+const canManageLocationAccess = computed(() => {
+  const role = auth.user?.rol?.nombre?.toUpperCase();
+  return role === 'ADMIN' || (auth.user?.is_superuser && role !== 'CONSULTA');
+});
 const items = ref([]);
 const roles = ref([]);
+const divisions = ref([]);
+const zones = ref([]);
+const departments = ref([]);
 const query = ref('');
 const loading = ref(false);
 const editing = ref(false);
@@ -102,9 +128,32 @@ const form = reactive({
   rol_id: null,
   activo: true,
   permisos: { dashboard: true, dispositivos: true, sims: true, usuarios: true, zonas: true },
+  tipo_acceso_ubicacion: '',
+  division_acceso: null,
+  zona_acceso: null,
+  departamento_acceso: null,
+});
+const availableLocations = computed(() => ({
+  division: divisions.value,
+  zona: zones.value,
+  departamento: departments.value,
+}[form.tipo_acceso_ubicacion] || []));
+const selectedLocationId = computed({
+  get() {
+    return form[`${form.tipo_acceso_ubicacion}_acceso`];
+  },
+  set(value) {
+    form[`${form.tipo_acceso_ubicacion}_acceso`] = value ? Number(value) : null;
+  },
 });
 const assignableRoles = computed(() => roles.value.filter((role) =>
-  role.activo && ['ADMIN', 'CONSULTA'].includes(role.nombre.toUpperCase())
+  role.activo
+  && ['ADMIN', 'CONSULTA'].includes(role.nombre.toUpperCase())
+  && (
+    canManageLocationAccess.value
+    || role.nombre.toUpperCase() === 'CONSULTA'
+    || role.id === items.value.find((item) => item.id === editingId.value)?.rol?.id
+  )
 ));
 const permissionOptions = [
   { key: 'dashboard', label: 'Dashboard' },
@@ -120,6 +169,12 @@ const filtered = computed(() => items.value.filter((item) =>
   `${item.username} ${item.email} ${item.first_name} ${item.last_name}`.toLowerCase().includes(query.value.toLowerCase())
 ));
 
+watch(() => form.tipo_acceso_ubicacion, (type) => {
+  for (const field of ['division_acceso', 'zona_acceso', 'departamento_acceso']) {
+    if (field !== `${type}_acceso`) form[field] = null;
+  }
+});
+
 watch(isConsultaRole, (isConsulta) => {
   if (isConsulta) {
     // Consulta siempre ve todos los módulos, aunque no se editen casillas manualmente.
@@ -134,15 +189,23 @@ async function load() {
   loadError.value = '';
   try {
     // Roles y usuarios se cargan juntos para mantener consistente el selector de asignación.
-    const [users, roleData] = await Promise.all([
+    const locationOptions = canManageLocationAccess.value
+      ? api.get('/usuarios/location-options/')
+      : Promise.resolve({ data: { divisions: [], zones: [], departments: [] } });
+    const [users, roleData, locationData] = await Promise.all([
       api.get('/usuarios/'),
       api.get('/roles/').catch(() => ({ data: [] })),
+      locationOptions,
     ]);
     items.value = Array.isArray(users.data) ? users.data : users.data.results || [];
     roles.value = Array.isArray(roleData.data) ? roleData.data : roleData.data.results || [];
+    divisions.value = locationData.data.divisions || [];
+    zones.value = locationData.data.zones || [];
+    departments.value = locationData.data.departments || [];
     lastSync.value = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true });
-    const admin = roles.value.find((role) => role.nombre.toUpperCase() === 'ADMIN');
-    if (!editing.value && admin) form.rol_id = admin.id;
+    const defaultRole = assignableRoles.value.find((role) => role.nombre.toUpperCase() === 'ADMIN')
+      || assignableRoles.value.find((role) => role.nombre.toUpperCase() === 'CONSULTA');
+    if (!editing.value && defaultRole) form.rol_id = defaultRole.id;
   } catch (error) {
     console.error(error);
     items.value = [];
@@ -161,9 +224,13 @@ function reset() {
     first_name: '',
     last_name: '',
     password: '',
-    rol_id: roleId('ADMIN'),
+    rol_id: roleId(canManageLocationAccess.value ? 'ADMIN' : 'CONSULTA'),
     activo: true,
     permisos: { dashboard: true, dispositivos: true, sims: true, usuarios: true, zonas: true },
+    tipo_acceso_ubicacion: '',
+    division_acceso: null,
+    zona_acceso: null,
+    departamento_acceso: null,
   });
   editing.value = false;
   editingId.value = null;
@@ -190,11 +257,29 @@ function edit(item) {
       zonas: false,
       ...(item.permisos || {}),
     },
+    tipo_acceso_ubicacion: item.tipo_acceso_ubicacion || '',
+    division_acceso: item.division_acceso || null,
+    zona_acceso: item.zona_acceso || null,
+    departamento_acceso: item.departamento_acceso || null,
   });
 }
 
 function visiblePermissions(item) {
   return permissionOptions.filter((permission) => item.permisos?.[permission.key] === true);
+}
+
+function locationLabel(item) {
+  const type = item.tipo_acceso_ubicacion;
+  const field = `${type}_acceso`;
+  const options = {
+    division: divisions.value,
+    zona: zones.value,
+    departamento: departments.value,
+  }[type] || [];
+  const location = options.find((option) => option.id === item[field]);
+  return type && location
+    ? `Acceso: ${type} · ${location.nombre}`
+    : 'Sin ubicación asignada · sin acceso geográfico';
 }
 
 function roleId(name) {
@@ -226,6 +311,12 @@ async function save() {
       rol_id: form.rol_id,
       permisos: { ...form.permisos },
     };
+    if (canManageLocationAccess.value) {
+      payload.tipo_acceso_ubicacion = form.tipo_acceso_ubicacion;
+      payload.division_acceso = form.division_acceso;
+      payload.zona_acceso = form.zona_acceso;
+      payload.departamento_acceso = form.departamento_acceso;
+    }
     if (form.password) payload.password = form.password;
 
     if (editingId.value) await api.patch(`/usuarios/${editingId.value}/`, payload);
@@ -304,6 +395,7 @@ onMounted(load);
 .user-avatar { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; color: #1E9B48; background: #E6F6EC; font-weight: 800; }
 .user-row-info strong { color: #121A2B; }
 .user-row-info small { color: #5B6B82; }
+.assigned-location { margin-top: 5px; color: #1E9B48 !important; font-weight: 700; }
 .user-status { padding: 6px 9px; border-radius: 5px; font-size: 0.72rem; font-weight: 800; white-space: nowrap; }
 .user-status.active { color: #1E9B48; background: #E6F6EC; }
 .user-status.inactive { color: #b42318; background: #fff0ee; }

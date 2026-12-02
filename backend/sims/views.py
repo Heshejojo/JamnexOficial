@@ -19,18 +19,25 @@ from .serializers import (
     SimTransferConflictSerializer,
 )
 from usuarios.permissions import RolePermission
+from usuarios.location_access import allowed_area_ids, filter_by_area
 
 
 class SimListCreateAPIView(generics.ListCreateAPIView):
-    queryset = Sim.objects.select_related('operador').order_by('-activo', '-updated_at', '-id')
+    queryset = Sim.objects.select_related('operador', 'dispositivo').order_by('-activo', '-updated_at', '-id')
     serializer_class = SimSerializer
     permission_classes = [RolePermission]
+
+    def get_queryset(self):
+        return filter_by_area(super().get_queryset(), self.request.user, 'dispositivo__area_id')
 
 
 class SimDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Sim.objects.select_related('operador').all()
+    queryset = Sim.objects.select_related('operador', 'dispositivo').all()
     serializer_class = SimSerializer
     permission_classes = [RolePermission]
+
+    def get_queryset(self):
+        return filter_by_area(super().get_queryset(), self.request.user, 'dispositivo__area_id')
 
     def get_serializer_class(self):
         if self.request.method in {'PUT', 'PATCH'}:
@@ -42,7 +49,10 @@ class SimStatusAPIView(APIView):
     permission_classes = [RolePermission]
 
     def post(self, request, pk):
-        sim = get_object_or_404(Sim.objects.select_related('dispositivo'), pk=pk)
+        sim = get_object_or_404(
+            filter_by_area(Sim.objects.select_related('dispositivo'), request.user, 'dispositivo__area_id'),
+            pk=pk,
+        )
         if 'activo' not in request.data:
             activo = sim.activo
         else:
@@ -62,9 +72,17 @@ class SimTransferConflictListAPIView(generics.ListAPIView):
     permission_classes = [RolePermission]
 
     def get_queryset(self):
-        return SimTransferConflict.objects.filter(
+        queryset = SimTransferConflict.objects.filter(
             status=SimTransferConflict.Status.TRANSFERRED,
         ).select_related('sim', 'source_device', 'target_device').order_by('-created_at')
+        area_ids = allowed_area_ids(self.request.user)
+        if area_ids is not None:
+            queryset = queryset.filter(
+                source_device__area_id__in=area_ids,
+                target_device__area_id__in=area_ids,
+                sim__dispositivo__area_id__in=area_ids,
+            )
+        return queryset
 
 
 class SimMovimientosAPIView(APIView):
@@ -83,14 +101,16 @@ class SimMovimientosAPIView(APIView):
         cutoff = timezone.now() - timedelta(days=dias)
         records = HistorialSim.objects.filter(
             desde__gte=cutoff,
-        ).select_related('sim', 'dispositivo').order_by('-desde')[:50]
+        ).select_related('sim', 'dispositivo').order_by('-desde')
+        records = filter_by_area(records, request.user, 'dispositivo__area_id')[:50]
 
         eventos = []
         for record in records:
             previous = HistorialSim.objects.filter(
                 sim=record.sim,
                 desde__lt=record.desde,
-            ).order_by('-desde').first()
+            ).order_by('-desde')
+            previous = filter_by_area(previous, request.user, 'dispositivo__area_id').first()
 
             if previous is None:
                 tipo = 'nueva'
@@ -129,8 +149,15 @@ class SimHistorialAPIView(APIView):
         return ' '.join(filter(None, [device.fabricante, device.modelo])) or device.device_uuid or str(device.pk)
 
     def get(self, request, pk):
-        sim = get_object_or_404(Sim.objects.select_related('dispositivo'), pk=pk)
-        records = HistorialSim.objects.filter(sim=sim).select_related('dispositivo').order_by('-desde')
+        sim = get_object_or_404(
+            filter_by_area(Sim.objects.select_related('dispositivo'), request.user, 'dispositivo__area_id'),
+            pk=pk,
+        )
+        records = filter_by_area(
+            HistorialSim.objects.filter(sim=sim).select_related('dispositivo').order_by('-desde'),
+            request.user,
+            'dispositivo__area_id',
+        )
 
         historial = []
         for record in records:
@@ -172,8 +199,16 @@ class SimTransferConflictActionAPIView(APIView):
         if action not in {'transfer', 'dismiss', 'acknowledge'}:
             return Response({'detail': 'Acción no válida.'}, status=400)
         with transaction.atomic():
+            conflicts = SimTransferConflict.objects.select_for_update().select_related('sim')
+            area_ids = allowed_area_ids(request.user)
+            if area_ids is not None:
+                conflicts = conflicts.filter(
+                    source_device__area_id__in=area_ids,
+                    target_device__area_id__in=area_ids,
+                    sim__dispositivo__area_id__in=area_ids,
+                )
             conflict = get_object_or_404(
-                SimTransferConflict.objects.select_for_update().select_related('sim'),
+                conflicts,
                 pk=pk,
             )
             if conflict.status != SimTransferConflict.Status.PENDING:
@@ -221,8 +256,14 @@ class AsignacionSimListCreateAPIView(generics.ListCreateAPIView):
     serializer_class = AsignacionSimSerializer
     permission_classes = [RolePermission]
 
+    def get_queryset(self):
+        return filter_by_area(super().get_queryset(), self.request.user, 'dispositivo__area_id')
+
 
 class AsignacionSimDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
     queryset = AsignacionSim.objects.all()
     serializer_class = AsignacionSimSerializer
     permission_classes = [RolePermission]
+
+    def get_queryset(self):
+        return filter_by_area(super().get_queryset(), self.request.user, 'dispositivo__area_id')

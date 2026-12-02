@@ -5,9 +5,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from areas.models import Area, Proceso, Subproceso
 from .models import Rol, Usuario
 from .serializers import LoginSerializer, RolSerializer, UsuarioAdminSerializer, UsuarioSerializer
-from .permissions import RolePermission
+from .permissions import LocationAccessAdminPermission, RolePermission
 
 
 class LoginView(APIView):
@@ -37,6 +38,27 @@ class UsuarioAdminDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Usuario.objects.select_related('rol').all()
     serializer_class = UsuarioAdminSerializer
     permission_classes = [RolePermission]
+
+
+class UsuarioLocationOptionsAPIView(APIView):
+    permission_classes = [RolePermission, LocationAccessAdminPermission]
+
+    def get(self, request):
+        divisions = Proceso.objects.filter(activo=True).order_by('nombre')
+        zones = Subproceso.objects.filter(
+            activo=True,
+            proceso__activo=True,
+        ).order_by('nombre')
+        departments = Area.objects.filter(
+            activo=True,
+            subproceso__activo=True,
+            subproceso__proceso__activo=True,
+        ).order_by('nombre')
+        return Response({
+            'divisions': [{'id': item.pk, 'nombre': item.nombre} for item in divisions],
+            'zones': [{'id': item.pk, 'nombre': item.nombre} for item in zones],
+            'departments': [{'id': item.pk, 'nombre': item.nombre} for item in departments],
+        })
 
 
 class RolListAPIView(generics.ListCreateAPIView):
