@@ -1,14 +1,10 @@
-npm error enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/home/joseluis/JamnexCFE/package.json'
-npm error enoent This is related to npm not being able to find a file.
-npm error enoent
-npm error A complete log of this run can be found in: /home/joseluis/.npm/_logs/2026-12-02T17_47_05_479Z-debug-0.log
-joseluis@debianpostgresdlspiloto:~/JamnexCFE$ npm run dev
-npm error code ENOENT
-npm error syscall open
-npm error path /home/joseluis/JamnexCFE/package.json
-npm error errno -2
-npm error enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/home/joseluis/JamnexCFE/package.json'
-npm error enoent This is related to npm not being able to find a file.
-npm error enoent
-npm error A complete log of this run can be found in: /home/joseluis/.npm/_logs/2026-12-02T17_47_09_024Z-debug-0.log
-joseluis@debianpostgresdlspiloto:~/JamnexCFE$ 
+mkdir -p ~/export_jmn_base
+
+for tabla in $(sudo -u postgres psql -d jamnexdb -Atc \
+  "SELECT tablename FROM pg_tables WHERE schemaname='jmn_base' ORDER BY tablename"); do
+  archivo="/tmp/${tabla}.csv"
+  sudo -u postgres psql -d jamnexdb -c \
+    "\copy (SELECT * FROM jmn_base.\"${tabla}\") TO '${archivo}' WITH (FORMAT CSV, HEADER, ENCODING 'UTF8')" || break
+  sudo chown "$USER" "$archivo"
+  mv "$archivo" ~/export_jmn_base/
+done
