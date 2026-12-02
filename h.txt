@@ -1,1 +1,7 @@
-sudo -u postgres psql -d jamnexdb -c "SELECT (SELECT count(*) FROM public.dispositivos_dispositivo) AS dispositivos, (SELECT count(*) FROM public.sims_sim) AS sims, (SELECT count(*) FROM jmn_base.areas) AS areas, (SELECT count(*) FROM jmn_priv.usuarios) AS usuarios;"
+joseluis@debianpostgresdlspiloto:~/JamnexCFE$ sudo -u postgres psql -d jamnexdb -c "SELECT (SELECT count(*) FROM public.dispositivos_dispositivo) AS dispositivos, (SELECT count(*) FROM public.sims_sim) AS sims, (SELECT count(*) FROM jmn_base.areas) AS areas, (SELECT count(*) FROM jmn_priv.usuarios) AS usuarios;"
+ dispositivos | sims | areas | usuarios 
+--------------+------+-------+----------
+           13 |   12 |   167 |     1458
+(1 fila)
+
+joseluis@debianpostgresdlspiloto:~/JamnexCFE$ 
