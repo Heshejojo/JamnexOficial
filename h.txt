@@ -1,65 +1,23 @@
-jamnex=# \d+ jmn_base.areas
-                                                                                           Tabla «jmn_base.areas»
-   Columna   |          Tipo          | Ordenamiento | Nulable  |         Por omisión          | Almacenamiento | Compresión | Estadísticas |                          Descripción                          
--------------+------------------------+--------------+----------+------------------------------+----------------+------------+--------------+---------------------------------------------------------------
- area_id     | bigint                 |              | not null | generated always as identity | plain          |            |              | id de la tabla y llave primaria
- area_clave  | character varying(5)   |              | not null |                              | extended       |            |              | Clave del area a 5 caracteres ej: DC010 Zona Chihuahua
- area_nombre | character varying(100) |              | not null |                              | extended       |            |              | Nombre descriptivo Zona Chihuahua
- sp_id       | bigint                 |              | not null |                              | plain          |            |              | FK al subproceso, si es distribucion es una gerencia
- sp_es_zona  | integer                |              |          |                              | plain          |            |              | Este campo indica si es una zona = 1 o oficina divisional = 0+
-             |                        |              |          |                              |                |            |              |                                                              +
-             |                        |              |          |                              |                |            |              | 1: si                                                        +
-             |                        |              |          |                              |                |            |              | 0: no
-Índices:
-    "areas_pkey" PRIMARY KEY, btree (area_id)
-Restricciones de llave foránea:
-    "subproceso_fk" FOREIGN KEY (sp_id) REFERENCES jmn_base.subprocesos(sp_id) NOT VALID
-Referenciada por:
-    TABLE "jmn_base.areas_procesos_zona" CONSTRAINT "areas_procesos_zona_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
-    TABLE "jmn_priv.usuarios" CONSTRAINT "usuarios_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
-Método de acceso: heap
-
-jamnex=# \d+ jmn_priv.menu_sistema
-                                                                                                   Tabla «jmn_priv.menu_sistema»
-   Columna   |       Tipo        | Ordenamiento | Nulable  |         Por omisión          | Almacenamiento | Compresión | Estadísticas |                                        Descripción                                         
--------------+-------------------+--------------+----------+------------------------------+----------------+------------+--------------+--------------------------------------------------------------------------------------------
- ms_id       | bigint            |              | not null | generated always as identity | plain          |            |              | is de la tabla
- ms_opcion   | character varying |              | not null |                              | extended       |            |              | Etiqueta de la opcion
- ms_icono    | character varying |              |          |                              | extended       |            |              | icono a pintar en el item, es parte de la libreria de iconos de primevue
- ms_to       | character varying |              |          |                              | extended       |            |              | Este campo permite almacenar la ruta hacia donde apuntará el item (vacío para ningun lado)
- ms_visible  | integer           |              | not null |                              | plain          |            |              | Indica con 1 o 0 Si es visible o no
- ms_orden    | integer           |              | not null |                              | plain          |            |              | Orden del item dentro del padre incluye a la raiz
- ms_id_padre | bigint            |              |          |                              | plain          |            |              | Es el id del menú padre
-Índices:
-    "menu_sistema_pkey" PRIMARY KEY, btree (ms_id)
-Referenciada por:
-    TABLE "jmn_priv.perfiles_menu" CONSTRAINT "perfiles_menu_ms_id_fkey" FOREIGN KEY (ms_id) REFERENCES jmn_priv.menu_sistema(ms_id) NOT VALID
-Método de acceso: heap
-
-jamnex=# \d+ jmn_priv.usuarios
-                                                                                                             Tabla «jmn_priv.usuarios»
-      Columna      |          Tipo          | Ordenamiento | Nulable  |         Por omisión          | Almacenamiento | Compresión | Estadísticas |                                          Descripción                                           
--------------------+------------------------+--------------+----------+------------------------------+----------------+------------+--------------+------------------------------------------------------------------------------------------------
- usu_id            | bigint                 |              | not null | generated always as identity | plain          |            |              | id del usuario (identidad)
- usu_usuario       | character varying(30)  |              | not null |                              | extended       |            |              | identificacion del usuario (puede ser un rpe en el caso de autentificacion por DA o no u otro)
- usu_password      | character varying(256) |              |          |                              | extended       |            |              | Password encriptado en SHA 256
- usu_nombre        | character varying(120) |              | not null |                              | extended       |            |              | Nombre del usuario (ej: Juan Pérez)
- usu_dir_activo    | integer                |              | not null |                              | plain          |            |              | Indica si la autentificación será a través de directorio activo o no)
- area_id           | bigint                 |              | not null |                              | plain          |            |              | Llave foránea del área a la que pertence el usuario
- usu_nivel         | integer                |              | not null |                              | plain          |            |              | Nivel del usuario dentro de la plataforma, este nivel le dará acceso a modulos determinados
- usu_correo        | character varying      |              |          |                              | extended       |            |              | Correo electronico de la empresa
- usu_password_hash | text                   |              |          |                              | extended       |            |              | Almacenará la contraseña encriptada de l usuario con bcrypt 
- usu_responsiva    | integer                |              | not null | 0                            | plain          |            |              | Significado según valor                                                                       +
-                   |                        |              |          |                              |                |            |              |                                                                                               +
-                   |                        |              |          |                              |                |            |              | 1: Si tiene responsiva y está activa                                                          +
-                   |                        |              |          |                              |                |            |              | 0: No tiene responsiva o está vencida
- usu_externo       | integer                |              | not null | 0                            | plain          |            |              | Indica si es un usuario externo, sin DA
-Índices:
-    "usuarios_pkey" PRIMARY KEY, btree (usu_id)
-Restricciones de llave foránea:
-    "usuarios_area_id_fkey" FOREIGN KEY (area_id) REFERENCES jmn_base.areas(area_id) NOT VALID
-Referenciada por:
-    TABLE "jmn_priv.usuarios_perfiles" CONSTRAINT "usuarios_perfiles_usu_id_fkey" FOREIGN KEY (usu_id) REFERENCES jmn_priv.usuarios(usu_id) NOT VALID
-Método de acceso: heap
-
-jamnex=# 
+WITH legacy AS (
+SELECT a.id, a.nombre AS area_nombre, s.nombre AS subproceso_nombre, p.nombre AS proceso_nombre
+FROM public.areas a
+LEFT JOIN public.subprocesos s ON s.id = a.subproceso_id
+LEFT JOIN public.procesos p ON p.id = s.proceso_id
+), base AS (
+SELECT a.area_id, a.area_nombre, s.sp_nombre AS subproceso_nombre, p.proc_nombre AS proceso_nombre
+FROM jmn_base.areas a
+LEFT JOIN jmn_base.subprocesos s ON s.sp_id = a.sp_id
+LEFT JOIN jmn_base.procesos p ON p.proc_id = s.proc_id
+)
+SELECT l.id AS public_area_id, l.proceso_nombre AS public_proceso,
+l.subproceso_nombre AS public_subproceso, l.area_nombre AS public_area,
+COUNT(b.area_id) AS coincidencias,
+string_agg(b.area_id::text, ', ' ORDER BY b.area_id) AS jmn_area_ids
+FROM legacy l
+LEFT JOIN base b
+ON lower(trim(b.area_nombre)) = lower(trim(l.area_nombre))
+AND lower(trim(b.subproceso_nombre)) IS NOT DISTINCT FROM lower(trim(l.subproceso_nombre))
+AND lower(trim(b.proceso_nombre)) IS NOT DISTINCT FROM lower(trim(l.proceso_nombre))
+GROUP BY l.id, l.proceso_nombre, l.subproceso_nombre, l.area_nombre
+HAVING COUNT(b.area_id) <> 1
+ORDER BY l.id;
