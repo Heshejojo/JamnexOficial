@@ -1,28 +1,8 @@
-(.venv) joseluis@debianpostgresdlspiloto:~/JamnexCFE/backend$ sudo -u postgres psql -d jamnexdb
-[sudo] contraseña para joseluis: 
-psql (17.11 (Debian 17.11-0+deb13u1))
-Digite «help» para obtener ayuda.
-
-jamnexdb=# WITH legacy AS (
-    SELECT a.id, a.nombre AS area_nombre, s.nombre AS subproceso_nombre, p.nombre AS proceso_nombre
-    FROM public.areas a
-    LEFT JOIN public.subprocesos s ON s.id = a.subproceso_id
-    LEFT JOIN public.procesos p ON p.id = s.proceso_id
-), base AS (
-    SELECT a.area_id, a.area_nombre, s.sp_nombre AS subproceso_nombre, p.proc_nombre AS proceso_nombre
-    FROM jmn_base.areas a
-    LEFT JOIN jmn_base.subprocesos s ON s.sp_id = a.sp_id
-    LEFT JOIN jmn_base.procesos p ON p.proc_id = s.proc_id
+SELECT format(
+  'SELECT %L AS tabla, count(*) AS filas FROM %I.%I;',
+  schemaname || '.' || tablename, schemaname, tablename
 )
-SELECT l.id AS public_area_id, l.proceso_nombre, l.subproceso_nombre, l.area_nombre,
-       COUNT(b.area_id) AS coincidencias,
-       string_agg(b.area_id::text, ', ' ORDER BY b.area_id) AS jmn_area_ids
-FROM legacy l
-ORDER BY l.id;.area_id) <> 1bre, l.subproceso_nombre, l.area_nombrel.proceso_nombre))mbre))
- public_area_id | proceso_nombre | subproceso_nombre | area_nombre | coincidencias | jmn_area_ids 
-----------------+----------------+-------------------+-------------+---------------+--------------
-              3 | Norte          | Delicias          | Medicion    |             0 | 
-              4 | Norte          | Delicias          | CCC         |             0 | 
-(2 filas)
-
-jamnexdb=# 
+FROM pg_tables
+WHERE schemaname IN ('jmn_base', 'jmn_priv')
+ORDER BY schemaname, tablename
+\gexec
