@@ -1,0 +1,6 @@
+sudo -u postgres psql -d jamnex -v ON_ERROR_STOP=1 \
+  -f bd/importar_catalogos_geograficos.sql
+
+  cd ~/JamnexCFE/backend
+source .venv/bin/activate
+python manage.py shell -c "from django.db import connection; print(connection.settings_dict['NAME'])"
