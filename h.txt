@@ -1,6 +1,2 @@
 GRANT USAGE ON SCHEMA jmn_base TO adminpostgres;
 GRANT SELECT ON TABLE jmn_base.areas, jmn_base.subprocesos, jmn_base.procesos TO adminpostgres;
-
-SELECT current_user, session_user,
-       has_schema_privilege(current_user, 'jmn_base', 'USAGE') AS puede_usar_schema,
-       has_table_privilege(current_user, 'jmn_base.areas', 'SELECT') AS puede_leer_areas;
