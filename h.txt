@@ -1,4 +1,4 @@
-Unable to connect to server:
-
-connection failed: connection to server at "10.14.64.15", port 5432 failed: FATAL: la autentificación password falló para el usuario «adminjmx»
-connection to server at "10.14.64.15", port 5432 failed: FATAL: la autentificación password falló para el usuario «adminjmx»
+SELECT current_user,
+       pg_get_userbyid(nspowner) AS propietario
+FROM pg_namespace
+WHERE nspname = 'jmn_base';
