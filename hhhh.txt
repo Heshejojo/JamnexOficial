@@ -1,20 +1,2 @@
-jmn_division_id |      jmn_division      | public_proceso_id | public_proceso |          estado          
------------------+------------------------+-------------------+----------------+--------------------------
-               1 | NORTE                  |                 4 | Norte          | YA EXISTE
-               2 | VALLE DE MÉXICO CENTRO |                   |                | FALTA EN public.procesos
-               3 | BAJA CALIFORNIA        |                   |                | FALTA EN public.procesos
-               4 | BAJIO                  |                   |                | FALTA EN public.procesos
-               5 | CENTRO OCCIDENTE       |                   |                | FALTA EN public.procesos
-               6 | CENTRO ORIENTE         |                   |                | FALTA EN public.procesos
-               7 | CENTRO SUR             |                   |                | FALTA EN public.procesos
-               8 | GOLFO CENTRO           |                   |                | FALTA EN public.procesos
-               9 | GOLFO NORTE            |                   |                | FALTA EN public.procesos
-              10 | JALISCO                |                   |                | FALTA EN public.procesos
-              11 | NOROESTE               |                   |                | FALTA EN public.procesos
-              12 | ORIENTE                |                   |                | FALTA EN public.procesos
-              13 | PENINSULAR             |                 5 | Peninsular     | YA EXISTE
-              14 | SURESTE                |                   |                | FALTA EN public.procesos
-              15 | VALLE DE MEXICO NORTE  |                   |                | FALTA EN public.procesos
-              16 | VALLE DE MEXICO SUR    |                   |                | FALTA EN public.procesos
-(16 filas)
-sudo -u postgres psql -d jamnexdb -c 'SELECT id, nombre FROM public.procesos ORDER BY nombre;'
+cd ~/JamnexCFE
+sudo -u postgres psql -d jamnexdb -v ON_ERROR_STOP=1 -f bd/importar_catalogos_geograficos.sql
