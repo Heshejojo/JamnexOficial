@@ -114,7 +114,7 @@
       <p v-else>Tu cuenta no tiene una ubicación asignada. Solicita al administrador que configure el acceso.</p>
     </section>
 
-    <section v-if="isLocationAdmin" class="devices-panel">
+    <section ref="devicesPanelElement" v-if="isLocationAdmin" class="devices-panel">
       <div class="devices-heading">
         <div>
           <p class="eyebrow">Asignación de terminales</p>
@@ -233,7 +233,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ChevronRight, CircleCheck, CircleX, Pencil, Plus, Smartphone, Trash2, ToggleLeft, ToggleRight, X as XIcon } from '@lucide/vue';
 import api from '../services/api';
@@ -248,6 +248,7 @@ const devices = ref([]);
 const selectedProcess = ref(null);
 const selectedSubproceso = ref(null);
 const selectedArea = ref(null);
+const devicesPanelElement = ref(null);
 const loading = ref(false);
 const loadError = ref('');
 const actionError = ref('');
@@ -375,6 +376,12 @@ function selectArea(area) {
   selectedArea.value = area;
   actionError.value = '';
   actionSuccess.value = '';
+  nextTick(() => {
+    devicesPanelElement.value?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  });
 }
 
 function viewDevice(device) {
@@ -691,4 +698,5 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .device-status { margin-left: 0; }
   .link-button { margin-left: 0; }
 }
+.devices-panel { scroll-margin-top: 16px; }
 </style>

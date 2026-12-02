@@ -58,7 +58,7 @@
         </div>
       </section>
 
-      <aside class="panel detail-panel" :class="{ empty: !selectedDevice }">
+      <aside ref="detailPanelElement" class="panel detail-panel" :class="{ empty: !selectedDevice }">
         <template v-if="selectedDevice">
           <div class="panel-header">
             <div class="device-title-wrap">
@@ -182,7 +182,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue';
 import { BatteryCharging, ChevronRight, CircleCheck, CircleX, Code2, Cpu, Factory, Fingerprint, HardDrive, MapPin, Pencil, ScanBarcode, ScanLine, Smartphone, Trash2, TriangleAlert, Wifi, X as XIcon } from '@lucide/vue';
 import { useRoute } from 'vue-router';
 import api from '../services/api';
@@ -194,6 +194,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const items = ref([]);
 const selectedDevice = ref(null);
+const detailPanelElement = ref(null);
 const query = ref('');
 const deviceDetails = ref({});
 const loadError = ref('');
@@ -460,7 +461,15 @@ async function deleteDevice(item) {
 
 function selectDetail(item) {
   selectedDevice.value = item;
-  loadDeviceDetails(item.id);
+  void loadDeviceDetails(item.id);
+  if (window.matchMedia('(max-width: 1100px)').matches) {
+    nextTick(() => {
+      detailPanelElement.value?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    });
+  }
 }
 
 let refreshTimer = null;
@@ -1376,4 +1385,16 @@ h2 {
 .sim-report-status.stale { color: #92400e !important; }
 
 .sim-churn { color: #B54708 !important; font-weight: 700; }
+
+@media (min-width: 1101px) {
+  .detail-panel {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+.detail-panel { scroll-margin-top: 16px; }
 </style>
