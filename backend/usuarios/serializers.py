@@ -4,6 +4,8 @@ from django.contrib.auth import authenticate
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from areas.models import Area, Proceso, Subproceso
+
 from .location_access import is_location_admin
 from .models import Usuario, Rol
 
@@ -16,42 +18,125 @@ class RolSerializer(serializers.ModelSerializer):
         fields = ['id', 'nombre', 'descripcion', 'activo']
 
 
-class UsuarioSerializer(serializers.ModelSerializer):
+class LocationAccessRepresentationMixin:
+    access_fields = (
+        ('division', 'divisiones_acceso'),
+        ('zona', 'zonas_acceso'),
+        ('departamento', 'departamentos_acceso'),
+    )
+
+    def _access_assignments(self, instance):
+        cache_name = '_serializer_location_access_cache'
+        cached = getattr(instance, cache_name, None)
+        if cached is not None:
+            return cached
+        assignments = {
+            access_type: list(getattr(instance, field).all())
+            for access_type, field in self.access_fields
+        }
+        setattr(instance, cache_name, assignments)
+        return assignments
+
+    def get_tipos_acceso_ubicacion(self, instance):
+        assignments = self._access_assignments(instance)
+        return [access_type for access_type, locations in assignments.items() if locations]
+
+    def _legacy_assignment(self, instance, access_type):
+        assignments = self._access_assignments(instance)
+        assigned = [
+            (assigned_type, location)
+            for assigned_type, locations in assignments.items()
+            for location in locations
+        ]
+        if len(assigned) != 1 or assigned[0][0] != access_type:
+            return None
+        return assigned[0][1].pk
+
+    def get_tipo_acceso_ubicacion(self, instance):
+        assignments = self._access_assignments(instance)
+        assigned_types = [access_type for access_type, locations in assignments.items() if locations]
+        return assigned_types[0] if len(assigned_types) == 1 and sum(
+            len(locations) for locations in assignments.values()
+        ) == 1 else ''
+
+    def get_division_acceso(self, instance):
+        return self._legacy_assignment(instance, 'division')
+
+    def get_zona_acceso(self, instance):
+        return self._legacy_assignment(instance, 'zona')
+
+    def get_departamento_acceso(self, instance):
+        return self._legacy_assignment(instance, 'departamento')
+
+
+class UsuarioSerializer(LocationAccessRepresentationMixin, serializers.ModelSerializer):
     rol = RolSerializer(read_only=True)
+    tipos_acceso_ubicacion = serializers.SerializerMethodField()
+    tipo_acceso_ubicacion = serializers.SerializerMethodField()
+    division_acceso = serializers.SerializerMethodField()
+    zona_acceso = serializers.SerializerMethodField()
+    departamento_acceso = serializers.SerializerMethodField()
+    divisiones_acceso = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
+    zonas_acceso = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
+    departamentos_acceso = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
 
     class Meta:
         model = Usuario
         fields = [
             'id', 'username', 'first_name', 'last_name', 'email', 'rol',
-            'activo', 'permisos', 'is_superuser', 'tipo_acceso_ubicacion',
-            'division_acceso', 'zona_acceso', 'departamento_acceso',
-            'ultimo_login', 'created_at', 'updated_at'
+            'activo', 'permisos', 'is_superuser', 'tipos_acceso_ubicacion',
+            'divisiones_acceso', 'zonas_acceso', 'departamentos_acceso',
+            'tipo_acceso_ubicacion', 'division_acceso', 'zona_acceso',
+            'departamento_acceso', 'ultimo_login', 'created_at', 'updated_at',
         ]
         read_only_fields = [
             'created_at', 'updated_at', 'ultimo_login', 'is_superuser',
-            'tipo_acceso_ubicacion', 'division_acceso', 'zona_acceso',
-            'departamento_acceso',
         ]
 
 
-class UsuarioAdminSerializer(serializers.ModelSerializer):
+class UsuarioAdminSerializer(LocationAccessRepresentationMixin, serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     rol = RolSerializer(read_only=True)
     rol_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    tipos_acceso_ubicacion = serializers.SerializerMethodField()
+    tipo_acceso_ubicacion = serializers.SerializerMethodField()
+    division_acceso = serializers.SerializerMethodField()
+    zona_acceso = serializers.SerializerMethodField()
+    departamento_acceso = serializers.SerializerMethodField()
+    divisiones_acceso = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=Proceso.objects.all(),
+        required=False,
+    )
+    zonas_acceso = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=Subproceso.objects.all(),
+        required=False,
+    )
+    departamentos_acceso = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=Area.objects.all(),
+        required=False,
+    )
 
     class Meta:
         model = Usuario
         fields = [
             'id', 'username', 'first_name', 'last_name', 'email', 'password',
             'rol', 'rol_id', 'activo', 'is_staff', 'permisos',
-            'tipo_acceso_ubicacion', 'division_acceso', 'zona_acceso',
-            'departamento_acceso',
+            'tipos_acceso_ubicacion', 'divisiones_acceso', 'zonas_acceso',
+            'departamentos_acceso', 'tipo_acceso_ubicacion',
+            'division_acceso', 'zona_acceso', 'departamento_acceso',
         ]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
         request = self.context.get('request')
         if request and not is_location_admin(request.user):
+            data['tipos_acceso_ubicacion'] = []
+            data['divisiones_acceso'] = []
+            data['zonas_acceso'] = []
+            data['departamentos_acceso'] = []
             data['tipo_acceso_ubicacion'] = None
             data['division_acceso'] = None
             data['zona_acceso'] = None
@@ -60,69 +145,54 @@ class UsuarioAdminSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         instance = self.instance
-        access_type = attrs.get(
-            'tipo_acceso_ubicacion',
-            getattr(instance, 'tipo_acceso_ubicacion', ''),
-        )
         assignments = {
-            'division': attrs.get('division_acceso', getattr(instance, 'division_acceso', None)),
-            'zona': attrs.get('zona_acceso', getattr(instance, 'zona_acceso', None)),
-            'departamento': attrs.get(
-                'departamento_acceso',
-                getattr(instance, 'departamento_acceso', None),
+            'divisiones_acceso': attrs.get(
+                'divisiones_acceso',
+                list(instance.divisiones_acceso.all()) if instance else [],
+            ),
+            'zonas_acceso': attrs.get(
+                'zonas_acceso',
+                list(instance.zonas_acceso.all()) if instance else [],
+            ),
+            'departamentos_acceso': attrs.get(
+                'departamentos_acceso',
+                list(instance.departamentos_acceso.all()) if instance else [],
             ),
         }
-        selected = assignments.get(access_type)
-        if access_type == '':
-            if any(value is not None for value in assignments.values()):
-                raise serializers.ValidationError({
-                    'tipo_acceso_ubicacion': 'Quita la ubicación para dejar el acceso sin asignar.'
-                })
-        elif access_type not in assignments or selected is None:
+        if any(not location.activo for location in assignments['divisiones_acceso']):
             raise serializers.ValidationError({
-                'tipo_acceso_ubicacion': 'Selecciona un tipo de acceso y su ubicación.'
+                'divisiones_acceso': 'Todas las divisiones asignadas deben estar activas.'
             })
-        if any(value is not None for key, value in assignments.items() if key != access_type):
-            raise serializers.ValidationError({
-                'tipo_acceso_ubicacion': 'Solo se permite una ubicación del tipo seleccionado.'
-            })
-        if access_type == 'division' and not selected.activo:
-            raise serializers.ValidationError({'division_acceso': 'La división debe estar activa.'})
-        if access_type == 'zona' and (
-            not selected.activo or not selected.proceso.activo
-        ):
-            raise serializers.ValidationError({'zona_acceso': 'La zona y su división deben estar activas.'})
-        if access_type == 'departamento' and (
-            not selected.activo
-            or selected.subproceso_id is None
-            or not selected.subproceso.activo
-            or not selected.subproceso.proceso.activo
+        if any(
+            not location.activo or not location.proceso.activo
+            for location in assignments['zonas_acceso']
         ):
             raise serializers.ValidationError({
-                'departamento_acceso': 'El departamento y sus ubicaciones superiores deben estar activos.'
+                'zonas_acceso': 'Todas las zonas y sus divisiones deben estar activas.'
             })
-        attrs['tipo_acceso_ubicacion'] = access_type
-        for key, value in assignments.items():
-            attrs[key + '_acceso'] = value if key == access_type else None
+        if any(
+            not location.activo
+            or location.subproceso_id is None
+            or not location.subproceso.activo
+            or not location.subproceso.proceso.activo
+            for location in assignments['departamentos_acceso']
+        ):
+            raise serializers.ValidationError({
+                'departamentos_acceso': 'Todos los departamentos y sus ubicaciones superiores deben estar activos.'
+            })
         request = self.context.get('request')
         if request and not is_location_admin(request.user):
             current = {
-                'tipo_acceso_ubicacion': getattr(instance, 'tipo_acceso_ubicacion', ''),
-                'division_acceso': getattr(instance, 'division_acceso_id', None),
-                'zona_acceso': getattr(instance, 'zona_acceso_id', None),
-                'departamento_acceso': getattr(instance, 'departamento_acceso_id', None),
-            }
+                field: sorted(getattr(instance, field).values_list('pk', flat=True))
+                for field in assignments
+            } if instance else {field: [] for field in assignments}
             submitted = {
-                'tipo_acceso_ubicacion': access_type,
-                'division_acceso': assignments['division'].pk if assignments['division'] else None,
-                'zona_acceso': assignments['zona'].pk if assignments['zona'] else None,
-                'departamento_acceso': (
-                    assignments['departamento'].pk if assignments['departamento'] else None
-                ),
+                field: sorted(location.pk for location in locations)
+                for field, locations in assignments.items()
             }
             if submitted != current:
                 raise serializers.ValidationError({
-                    'tipo_acceso_ubicacion': 'Solo un administrador puede modificar el acceso geográfico.'
+                    'tipos_acceso_ubicacion': 'Solo un administrador puede modificar el acceso geográfico.'
                 })
         return attrs
 
@@ -168,6 +238,14 @@ class UsuarioAdminSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         password = validated_data.pop('password', None)
         role_id = validated_data.pop('rol_id', None)
+        assignments = {
+            field: validated_data.pop(field, [])
+            for field in (
+                'divisiones_acceso',
+                'zonas_acceso',
+                'departamentos_acceso',
+            )
+        }
         request = self.context.get('request')
         if role_id is None and request and not is_location_admin(request.user):
             raise serializers.ValidationError({
@@ -182,11 +260,22 @@ class UsuarioAdminSerializer(serializers.ModelSerializer):
         else:
             user.set_unusable_password()
         user.save()
+        for field, locations in assignments.items():
+            getattr(user, field).set(locations)
         return user
 
     def update(self, instance, validated_data):
         password = validated_data.pop('password', None)
         role_id = validated_data.pop('rol_id', instance.rol_id)
+        assignments = {
+            field: validated_data.pop(field)
+            for field in (
+                'divisiones_acceso',
+                'zonas_acceso',
+                'departamentos_acceso',
+            )
+            if field in validated_data
+        }
         role = self._role(role_id)
         if role.nombre.upper() == 'CONSULTA':
             validated_data['permisos'] = {key: True for key in MODULE_PERMISSION_KEYS}
@@ -196,6 +285,8 @@ class UsuarioAdminSerializer(serializers.ModelSerializer):
         if password:
             instance.set_password(password)
         instance.save()
+        for field, locations in assignments.items():
+            getattr(instance, field).set(locations)
         return instance
 
 

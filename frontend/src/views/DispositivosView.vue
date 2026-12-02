@@ -462,14 +462,12 @@ async function deleteDevice(item) {
 function selectDetail(item) {
   selectedDevice.value = item;
   void loadDeviceDetails(item.id);
-  if (window.matchMedia('(max-width: 1100px)').matches) {
-    nextTick(() => {
-      detailPanelElement.value?.scrollIntoView({
-        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        block: 'start',
-      });
+  nextTick(() => {
+    detailPanelElement.value?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
     });
-  }
+  });
 }
 
 let refreshTimer = null;

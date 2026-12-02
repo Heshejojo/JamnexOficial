@@ -24,8 +24,6 @@ class DashboardSummaryPermissionTest(TestCase):
             email='dashboard@example.com',
             password='Test-password-123',
             rol=role,
-            tipo_acceso_ubicacion='division',
-            division_acceso=division,
             permisos={
                 'dashboard': True,
                 'dispositivos': False,
@@ -33,6 +31,7 @@ class DashboardSummaryPermissionTest(TestCase):
                 'usuarios': False,
             },
         )
+        user.divisiones_acceso.add(division)
         self.client = APIClient()
         self.client.force_authenticate(user=user)
         device = Dispositivo.objects.create(modelo='Test device', area=area)

@@ -29,13 +29,21 @@ class UserMeView(generics.RetrieveAPIView):
 
 
 class UsuarioAdminListCreateAPIView(generics.ListCreateAPIView):
-    queryset = Usuario.objects.select_related('rol').all().order_by('id')
+    queryset = Usuario.objects.select_related('rol').prefetch_related(
+        'divisiones_acceso',
+        'zonas_acceso',
+        'departamentos_acceso',
+    ).all().order_by('id')
     serializer_class = UsuarioAdminSerializer
     permission_classes = [RolePermission]
 
 
 class UsuarioAdminDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Usuario.objects.select_related('rol').all()
+    queryset = Usuario.objects.select_related('rol').prefetch_related(
+        'divisiones_acceso',
+        'zonas_acceso',
+        'departamentos_acceso',
+    ).all()
     serializer_class = UsuarioAdminSerializer
     permission_classes = [RolePermission]
 
@@ -45,19 +53,40 @@ class UsuarioLocationOptionsAPIView(APIView):
 
     def get(self, request):
         divisions = Proceso.objects.filter(activo=True).order_by('nombre')
-        zones = Subproceso.objects.filter(
+        zones = Subproceso.objects.select_related('proceso').filter(
             activo=True,
             proceso__activo=True,
         ).order_by('nombre')
-        departments = Area.objects.filter(
+        departments = Area.objects.select_related(
+            'subproceso',
+            'subproceso__proceso',
+        ).filter(
             activo=True,
             subproceso__activo=True,
             subproceso__proceso__activo=True,
         ).order_by('nombre')
         return Response({
             'divisions': [{'id': item.pk, 'nombre': item.nombre} for item in divisions],
-            'zones': [{'id': item.pk, 'nombre': item.nombre} for item in zones],
-            'departments': [{'id': item.pk, 'nombre': item.nombre} for item in departments],
+            'zones': [
+                {
+                    'id': item.pk,
+                    'nombre': item.nombre,
+                    'division_id': item.proceso_id,
+                    'division_nombre': item.proceso.nombre,
+                }
+                for item in zones
+            ],
+            'departments': [
+                {
+                    'id': item.pk,
+                    'nombre': item.nombre,
+                    'zona_id': item.subproceso_id,
+                    'zona_nombre': item.subproceso.nombre,
+                    'division_id': item.subproceso.proceso_id,
+                    'division_nombre': item.subproceso.proceso.nombre,
+                }
+                for item in departments
+            ],
         })
 
 

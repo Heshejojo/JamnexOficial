@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from usuarios.location_access import (
     LocationScopedSerializerMixin,
-    get_location_assignment,
+    get_location_assignments,
     is_location_admin,
 )
 from .models import AsignacionDispositivo, Dispositivo
@@ -34,18 +34,21 @@ class DispositivoSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         request = self.context.get('request')
         if request and not is_location_admin(request.user):
-            access = get_location_assignment(request.user)
+            assignments = get_location_assignments(request.user)
             data['zona_nombre'] = None
             data['division_nombre'] = None
             data['distribucion_nombre'] = None
-            if access:
-                access_type, location = access
-                field = {
-                    'division': 'distribucion_nombre',
-                    'zona': 'division_nombre',
-                    'departamento': 'zona_nombre',
-                }[access_type]
-                data[field] = location.nombre
+            area = instance.area
+            if area:
+                department_ids = {location.pk for location in assignments['departamento']}
+                zone_ids = {location.pk for location in assignments['zona']}
+                division_ids = {location.pk for location in assignments['division']}
+                if area.pk in department_ids:
+                    data['zona_nombre'] = area.nombre
+                elif area.subproceso_id in zone_ids:
+                    data['division_nombre'] = area.subproceso.nombre
+                elif area.subproceso_id and area.subproceso.proceso_id in division_ids:
+                    data['distribucion_nombre'] = area.subproceso.proceso.nombre
         return data
 
 

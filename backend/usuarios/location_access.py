@@ -1,13 +1,8 @@
 """Alcance geográfico común para consultas y operaciones autenticadas."""
 
+from django.db.models import Q
+
 from areas.models import Area
-
-
-LOCATION_FIELDS = {
-    'division': 'division_acceso',
-    'zona': 'zona_acceso',
-    'departamento': 'departamento_acceso',
-}
 
 
 def is_location_admin(user):
@@ -17,49 +12,52 @@ def is_location_admin(user):
     return bool(getattr(user, 'is_superuser', False) or role_name == 'ADMIN')
 
 
-def get_location_assignment(user):
+def get_location_assignments(user):
     if not getattr(user, 'is_authenticated', False) or is_location_admin(user):
-        return None
-    access_type = getattr(user, 'tipo_acceso_ubicacion', '')
-    location_field = LOCATION_FIELDS.get(access_type)
-    location = getattr(user, location_field, None) if location_field else None
-    if location is None or not location.activo:
-        return None
-    if access_type == 'zona' and not location.proceso.activo:
-        return None
-    if access_type == 'departamento':
-        if (
-            location.subproceso_id is None
-            or not location.subproceso.activo
-            or not location.subproceso.proceso.activo
-        ):
-            return None
-    return access_type, location
+        return {}
+    cache_name = '_location_assignments_cache'
+    cached = getattr(user, cache_name, None)
+    if cached is not None:
+        return cached
+    assignments = {
+        'division': list(user.divisiones_acceso.filter(activo=True)),
+        'zona': list(user.zonas_acceso.filter(activo=True, proceso__activo=True)),
+        'departamento': list(
+            user.departamentos_acceso.filter(
+                activo=True,
+                subproceso__activo=True,
+                subproceso__proceso__activo=True,
+            )
+        ),
+    }
+    setattr(user, cache_name, assignments)
+    return assignments
 
 
 def allowed_area_ids(user):
     if is_location_admin(user):
         return None
 
-    assignment = get_location_assignment(user)
-    if assignment is None:
+    assignments = get_location_assignments(user)
+    division_ids = [location.pk for location in assignments['division']]
+    zone_ids = [location.pk for location in assignments['zona']]
+    department_ids = [location.pk for location in assignments['departamento']]
+    if not (division_ids or zone_ids or department_ids):
         return Area.objects.none().values_list('pk', flat=True)
 
-    access_type, location = assignment
     active_areas = Area.objects.filter(
         activo=True,
         subproceso__activo=True,
         subproceso__proceso__activo=True,
     )
-    if access_type == 'division':
-        return active_areas.filter(
-            subproceso__proceso_id=location.pk,
-        ).values_list('pk', flat=True)
-    if access_type == 'zona':
-        return active_areas.filter(
-            subproceso_id=location.pk,
-        ).values_list('pk', flat=True)
-    return active_areas.filter(pk=location.pk).values_list('pk', flat=True)
+    scope = Q()
+    if division_ids:
+        scope |= Q(subproceso__proceso_id__in=division_ids)
+    if zone_ids:
+        scope |= Q(subproceso_id__in=zone_ids)
+    if department_ids:
+        scope |= Q(pk__in=department_ids)
+    return active_areas.filter(scope).values_list('pk', flat=True).distinct()
 
 
 def filter_by_area(queryset, user, lookup='area_id'):
@@ -128,7 +126,5 @@ class LocationScopedSerializerMixin:
 def filter_location_catalog(queryset, user, access_type):
     if is_location_admin(user):
         return queryset
-    assignment = get_location_assignment(user)
-    if assignment is None or assignment[0] != access_type:
-        return queryset.none()
-    return queryset.filter(pk=assignment[1].pk)
+    locations = get_location_assignments(user).get(access_type, [])
+    return queryset.filter(pk__in=[location.pk for location in locations])

@@ -25,24 +25,41 @@
               <option v-for="role in assignableRoles" :key="role.id" :value="role.id">{{ roleLabel(role.nombre) }}</option>
             </select>
           </label>
-          <label v-if="canManageLocationAccess" class="role-lock">
-            <span>Tipo de acceso geográfico</span>
-            <select v-model="form.tipo_acceso_ubicacion">
-              <option value="">Sin asignación (sin acceso geográfico)</option>
-              <option value="division">División</option>
-              <option value="zona">Zona</option>
-              <option value="departamento">Departamento</option>
-            </select>
-          </label>
-          <label v-if="canManageLocationAccess && form.tipo_acceso_ubicacion" class="role-lock">
-            <span>Ubicación asignada</span>
-            <select v-model="selectedLocationId" required>
-              <option value="">Selecciona una ubicación</option>
-              <option v-for="location in availableLocations" :key="location.id" :value="location.id">
-                {{ location.nombre }}
-              </option>
-            </select>
-          </label>
+          <fieldset v-if="canManageLocationAccess" class="location-access">
+            <legend>Acceso geográfico</legend>
+            <p class="location-help">Puedes asignar uno o varios niveles, y varias ubicaciones en cada nivel.</p>
+            <div class="access-type-list">
+              <label v-for="type in locationTypes" :key="type.key">
+                <input
+                  type="checkbox"
+                  :checked="form.tipos_acceso_ubicacion.includes(type.key)"
+                  @change="toggleAccessType(type.key, $event.target.checked)"
+                />
+                {{ type.label }}
+              </label>
+            </div>
+            <div v-for="type in selectedLocationTypes" :key="type.key" class="location-picker">
+              <label class="location-search-label">
+                <span>{{ type.plural }} autorizadas</span>
+                <input
+                  v-model="locationSearch[type.key]"
+                  type="search"
+                  :placeholder="`Buscar ${type.plural.toLowerCase()}`"
+                />
+              </label>
+              <div class="location-options">
+                <label v-for="location in filteredLocations(type)" :key="location.id">
+                  <input
+                    type="checkbox"
+                    :checked="form[type.field].includes(location.id)"
+                    @change="toggleLocation(type.key, location.id, $event.target.checked)"
+                  />
+                  <span>{{ formatLocationOption(type.key, location) }}</span>
+                </label>
+                <small v-if="!filteredLocations(type).length">No hay ubicaciones disponibles.</small>
+              </div>
+            </div>
+          </fieldset>
           <div class="permissions">
             <span class="field-label">Permisos de acceso</span>
             <label v-for="permission in permissionOptions" :key="permission.key">
@@ -128,24 +145,20 @@ const form = reactive({
   rol_id: null,
   activo: true,
   permisos: { dashboard: true, dispositivos: true, sims: true, usuarios: true, zonas: true },
-  tipo_acceso_ubicacion: '',
-  division_acceso: null,
-  zona_acceso: null,
-  departamento_acceso: null,
+  tipos_acceso_ubicacion: [],
+  divisiones_acceso: [],
+  zonas_acceso: [],
+  departamentos_acceso: [],
 });
-const availableLocations = computed(() => ({
-  division: divisions.value,
-  zona: zones.value,
-  departamento: departments.value,
-}[form.tipo_acceso_ubicacion] || []));
-const selectedLocationId = computed({
-  get() {
-    return form[`${form.tipo_acceso_ubicacion}_acceso`];
-  },
-  set(value) {
-    form[`${form.tipo_acceso_ubicacion}_acceso`] = value ? Number(value) : null;
-  },
-});
+const locationTypes = [
+  { key: 'division', label: 'Divisiones', plural: 'Divisiones', field: 'divisiones_acceso', options: 'divisions' },
+  { key: 'zona', label: 'Zonas', plural: 'Zonas', field: 'zonas_acceso', options: 'zones' },
+  { key: 'departamento', label: 'Departamentos', plural: 'Departamentos', field: 'departamentos_acceso', options: 'departments' },
+];
+const locationSearch = reactive({ division: '', zona: '', departamento: '' });
+const selectedLocationTypes = computed(() =>
+  locationTypes.filter((type) => form.tipos_acceso_ubicacion.includes(type.key))
+);
 const assignableRoles = computed(() => roles.value.filter((role) =>
   role.activo
   && ['ADMIN', 'CONSULTA'].includes(role.nombre.toUpperCase())
@@ -168,12 +181,6 @@ const isConsultaRole = computed(() => assignableRoles.value.some(
 const filtered = computed(() => items.value.filter((item) =>
   `${item.username} ${item.email} ${item.first_name} ${item.last_name}`.toLowerCase().includes(query.value.toLowerCase())
 ));
-
-watch(() => form.tipo_acceso_ubicacion, (type) => {
-  for (const field of ['division_acceso', 'zona_acceso', 'departamento_acceso']) {
-    if (field !== `${type}_acceso`) form[field] = null;
-  }
-});
 
 watch(isConsultaRole, (isConsulta) => {
   if (isConsulta) {
@@ -217,6 +224,49 @@ async function load() {
   }
 }
 
+function toggleAccessType(typeKey, enabled) {
+  const type = locationTypes.find((item) => item.key === typeKey);
+  if (!type) return;
+  if (enabled) {
+    if (!form.tipos_acceso_ubicacion.includes(typeKey)) {
+      form.tipos_acceso_ubicacion.push(typeKey);
+    }
+    return;
+  }
+  form.tipos_acceso_ubicacion = form.tipos_acceso_ubicacion.filter((item) => item !== typeKey);
+  form[type.field] = [];
+  locationSearch[typeKey] = '';
+}
+
+function toggleLocation(typeKey, locationId, selected) {
+  const type = locationTypes.find((item) => item.key === typeKey);
+  if (!type) return;
+  const selectedIds = new Set(form[type.field]);
+  if (selected) selectedIds.add(Number(locationId));
+  else selectedIds.delete(Number(locationId));
+  form[type.field] = [...selectedIds].sort((left, right) => left - right);
+}
+
+function formatLocationOption(typeKey, location) {
+  if (typeKey === 'zona') return `${location.nombre} · ${location.division_nombre}`;
+  if (typeKey === 'departamento') {
+    return `${location.nombre} · ${location.division_nombre} › ${location.zona_nombre}`;
+  }
+  return location.nombre;
+}
+
+function filteredLocations(type) {
+  const options = {
+    divisions: divisions.value,
+    zones: zones.value,
+    departments: departments.value,
+  }[type.options] || [];
+  const search = locationSearch[type.key].trim().toLowerCase();
+  return options.filter((location) =>
+    formatLocationOption(type.key, location).toLowerCase().includes(search)
+  );
+}
+
 function reset() {
   Object.assign(form, {
     username: '',
@@ -227,11 +277,12 @@ function reset() {
     rol_id: roleId(canManageLocationAccess.value ? 'ADMIN' : 'CONSULTA'),
     activo: true,
     permisos: { dashboard: true, dispositivos: true, sims: true, usuarios: true, zonas: true },
-    tipo_acceso_ubicacion: '',
-    division_acceso: null,
-    zona_acceso: null,
-    departamento_acceso: null,
+    tipos_acceso_ubicacion: [],
+    divisiones_acceso: [],
+    zonas_acceso: [],
+    departamentos_acceso: [],
   });
+  Object.assign(locationSearch, { division: '', zona: '', departamento: '' });
   editing.value = false;
   editingId.value = null;
   saveError.value = '';
@@ -257,11 +308,15 @@ function edit(item) {
       zonas: false,
       ...(item.permisos || {}),
     },
-    tipo_acceso_ubicacion: item.tipo_acceso_ubicacion || '',
-    division_acceso: item.division_acceso || null,
-    zona_acceso: item.zona_acceso || null,
-    departamento_acceso: item.departamento_acceso || null,
+    divisiones_acceso: (item.divisiones_acceso || []).map(Number),
+    zonas_acceso: (item.zonas_acceso || []).map(Number),
+    departamentos_acceso: (item.departamentos_acceso || []).map(Number),
+    tipos_acceso_ubicacion: [],
   });
+  form.tipos_acceso_ubicacion = locationTypes
+    .filter((type) => form[type.field].length)
+    .map((type) => type.key);
+  Object.assign(locationSearch, { division: '', zona: '', departamento: '' });
 }
 
 function visiblePermissions(item) {
@@ -269,16 +324,22 @@ function visiblePermissions(item) {
 }
 
 function locationLabel(item) {
-  const type = item.tipo_acceso_ubicacion;
-  const field = `${type}_acceso`;
-  const options = {
-    division: divisions.value,
-    zona: zones.value,
-    departamento: departments.value,
-  }[type] || [];
-  const location = options.find((option) => option.id === item[field]);
-  return type && location
-    ? `Acceso: ${type} · ${location.nombre}`
+  const groups = locationTypes
+    .map((type) => {
+      const options = {
+        divisions: divisions.value,
+        zones: zones.value,
+        departments: departments.value,
+      }[type.options];
+      const names = (item[type.field] || [])
+        .map((id) => options.find((location) => location.id === id))
+        .filter(Boolean)
+        .map((location) => formatLocationOption(type.key, location));
+      return names.length ? `${type.label}: ${names.join(', ')}` : '';
+    })
+    .filter(Boolean);
+  return groups.length
+    ? `Acceso: ${groups.join(' · ')}`
     : 'Sin ubicación asignada · sin acceso geográfico';
 }
 
@@ -294,6 +355,11 @@ function roleLabel(name) {
 }
 
 async function save() {
+  const incompleteType = selectedLocationTypes.value.find((type) => !form[type.field].length);
+  if (incompleteType) {
+    saveError.value = `Selecciona al menos una ubicación para ${incompleteType.plural.toLowerCase()}.`;
+    return;
+  }
   const isEditingSelf = editingId.value === auth.user?.id;
   const removingOwnUsersAccess = isEditingSelf && !form.permisos.usuarios;
   // Evita que una cuenta se deje sin administración accidentalmente; el backend sigue validando.
@@ -312,10 +378,9 @@ async function save() {
       permisos: { ...form.permisos },
     };
     if (canManageLocationAccess.value) {
-      payload.tipo_acceso_ubicacion = form.tipo_acceso_ubicacion;
-      payload.division_acceso = form.division_acceso;
-      payload.zona_acceso = form.zona_acceso;
-      payload.departamento_acceso = form.departamento_acceso;
+      payload.divisiones_acceso = [...form.divisiones_acceso];
+      payload.zonas_acceso = [...form.zonas_acceso];
+      payload.departamentos_acceso = [...form.departamentos_acceso];
     }
     if (form.password) payload.password = form.password;
 
@@ -370,6 +435,19 @@ onMounted(load);
 .role-lock { display: flex; flex-direction: column; gap: 5px; padding: 11px 12px; border: 1px solid #DCE3EE; border-radius: 7px; background: #F4F6FA; }
 .role-lock span, .field-label { color: #5B6B82; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 .role-lock strong { color: #121A2B; }
+.location-access { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 13px; border: 1px solid #DCE3EE; border-radius: 9px; background: #F8FAFC; }
+.location-access legend { float: none; width: auto; margin: 0; padding: 0 5px; color: #5B6B82; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.location-help { margin: -5px 0 0; color: #64748b; font-size: 0.78rem; }
+.access-type-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.access-type-list label, .location-options label { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: #243247; font-size: 0.82rem; cursor: pointer; }
+.access-type-list label { align-items: center; padding: 7px 9px; border: 1px solid #DCE3EE; border-radius: 7px; background: #fff; }
+.location-picker { display: grid; gap: 7px; min-width: 0; }
+.location-search-label { display: grid; gap: 5px; color: #5B6B82; font-size: 0.72rem; font-weight: 800; }
+.location-search-label input { width: 100%; padding: 8px 10px; border: 1px solid #DCE3EE; border-radius: 7px; background: #fff; font: inherit; }
+.location-options { display: grid; max-height: 190px; gap: 7px; overflow-y: auto; padding: 9px; border: 1px solid #DCE3EE; border-radius: 7px; background: #fff; }
+.location-options input, .access-type-list input { width: auto; flex: 0 0 auto; margin: 2px 0 0; accent-color: #1E9B48; }
+.location-options span { min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.location-options small { color: #64748b; }
 .permissions { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #DCE3EE; border-radius: 7px; background: #fff; }
 .permissions .field-label { margin-bottom: 2px; }
 .permissions label { display: flex; align-items: center; gap: 8px; color: #121A2B; font-size: 0.88rem; }

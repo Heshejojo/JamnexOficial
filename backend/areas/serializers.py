@@ -6,6 +6,7 @@ from dispositivos.models import Dispositivo
 from usuarios.location_access import (
     LocationScopedSerializerMixin,
     allowed_area_ids,
+    get_location_assignments,
     is_location_admin,
 )
 
@@ -71,7 +72,11 @@ class AreaSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer)
             data['subproceso_id'] = None
             data['subproceso_nombre'] = None
             data['proceso_nombre'] = None
-            if request.user.tipo_acceso_ubicacion != 'departamento':
+            department_ids = {
+                location.pk
+                for location in get_location_assignments(request.user)['departamento']
+            }
+            if instance.pk not in department_ids:
                 data['id'] = None
                 data['nombre'] = None
                 data['descripcion'] = None

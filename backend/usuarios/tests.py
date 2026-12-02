@@ -401,9 +401,8 @@ class LocationAccessApiTest(TestCase):
             email='location-reader@example.com',
             password='test-password',
             rol=Rol.objects.get(nombre='CONSULTA'),
-            tipo_acceso_ubicacion='division',
-            division_acceso=self.division,
         )
+        self.user.divisiones_acceso.add(self.division)
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
 
@@ -458,30 +457,30 @@ class LocationAccessApiTest(TestCase):
             password='test-password',
             rol=supervisor_role,
             permisos={'usuarios': True},
-            tipo_acceso_ubicacion='division',
-            division_acceso=self.division,
         )
+        supervisor.divisiones_acceso.add(self.division)
         target = Usuario.objects.create_user(
             username='location-target',
             email='location-target@example.com',
             password='test-password',
             rol=Rol.objects.get(nombre='CONSULTA'),
-            tipo_acceso_ubicacion='division',
-            division_acceso=self.division,
         )
+        target.divisiones_acceso.add(self.division)
         self.client.force_authenticate(user=supervisor)
         response = self.client.patch(
             f'/api/usuarios/{target.pk}/',
             {
-                'tipo_acceso_ubicacion': 'division',
-                'division_acceso': self.other_division.pk,
+                'divisiones_acceso': [self.other_division.pk],
             },
             format='json',
         )
 
         self.assertEqual(response.status_code, 400)
         target.refresh_from_db()
-        self.assertEqual(target.division_acceso_id, self.division.pk)
+        self.assertEqual(
+            list(target.divisiones_acceso.values_list('pk', flat=True)),
+            [self.division.pk],
+        )
         role_change = self.client.patch(
             f'/api/usuarios/{target.pk}/',
             {'rol_id': Rol.objects.get(nombre='ADMIN').pk},
@@ -511,9 +510,8 @@ class LocationAccessApiTest(TestCase):
             email='zone-reader@example.com',
             password='test-password',
             rol=Rol.objects.get(nombre='CONSULTA'),
-            tipo_acceso_ubicacion='zona',
-            zona_acceso=self.zone,
         )
+        zone_user.zonas_acceso.add(self.zone)
         self.client.force_authenticate(user=zone_user)
         zone_catalog = self.client.get('/api/subprocesos/').data
         self.assertEqual([item['id'] for item in zone_catalog], [self.zone.pk])
@@ -530,9 +528,8 @@ class LocationAccessApiTest(TestCase):
             email='department-reader@example.com',
             password='test-password',
             rol=Rol.objects.get(nombre='CONSULTA'),
-            tipo_acceso_ubicacion='departamento',
-            departamento_acceso=self.department,
         )
+        department_user.departamentos_acceso.add(self.department)
         self.client.force_authenticate(user=department_user)
         department_catalog = self.client.get('/api/areas/').data
         self.assertEqual([item['id'] for item in department_catalog], [self.department.pk])
@@ -540,6 +537,48 @@ class LocationAccessApiTest(TestCase):
         self.assertIsNone(department_catalog[0]['subproceso_id'])
         self.assertEqual(self.client.get('/api/subprocesos/').data, [])
         self.assertEqual(self.client.get('/api/procesos/').data, [])
+
+    def test_multiple_access_levels_combine_as_union(self):
+        extra_division = Proceso.objects.create(nombre='División de departamento')
+        extra_zone = Subproceso.objects.create(
+            nombre='Zona de departamento',
+            proceso=extra_division,
+        )
+        assigned_department = Area.objects.create(
+            nombre='Departamento asignado directamente',
+            subproceso=extra_zone,
+        )
+        outside_department = Area.objects.create(
+            nombre='Departamento fuera del alcance',
+            subproceso=extra_zone,
+        )
+        assigned_device = Dispositivo.objects.create(
+            device_uuid='location-direct-department-device',
+            area=assigned_department,
+        )
+        outside_device = Dispositivo.objects.create(
+            device_uuid='location-unassigned-department-device',
+            area=outside_department,
+        )
+        self.user.zonas_acceso.add(self.other_zone)
+        self.user.departamentos_acceso.add(assigned_department)
+
+        divisions = self.client.get('/api/procesos/').data
+        zones = self.client.get('/api/subprocesos/').data
+        departments = self.client.get('/api/areas/').data
+        devices = self.client.get('/api/dispositivos/').data
+
+        self.assertEqual([item['id'] for item in divisions], [self.division.pk])
+        self.assertEqual([item['id'] for item in zones], [self.other_zone.pk])
+        self.assertEqual([item['id'] for item in departments], [assigned_department.pk])
+        self.assertEqual(
+            {item['id'] for item in devices},
+            {self.device.pk, self.other_device.pk, assigned_device.pk},
+        )
+        self.assertEqual(
+            self.client.get(f'/api/dispositivos/{outside_device.pk}/').status_code,
+            404,
+        )
 
     def test_admin_can_assign_an_existing_division_to_a_user(self):
         admin = Usuario.objects.create_superuser(
@@ -555,20 +594,30 @@ class LocationAccessApiTest(TestCase):
             {'id': assigned_division.pk, 'nombre': assigned_division.nombre},
             options.data['divisions'],
         )
+        second_division = Proceso.objects.create(nombre='Segunda división asignada')
         response = self.client.post('/api/usuarios/', {
             'username': 'assigned-user',
             'email': 'assigned-user@example.com',
             'password': 'test-password',
             'rol_id': Rol.objects.get(nombre='CONSULTA').pk,
             'permisos': {},
-            'tipo_acceso_ubicacion': 'division',
-            'division_acceso': assigned_division.pk,
+            'divisiones_acceso': [assigned_division.pk, second_division.pk],
+            'zonas_acceso': [self.zone.pk],
+            'departamentos_acceso': [self.department.pk],
         }, format='json')
 
         self.assertEqual(response.status_code, 201, response.data)
         assigned = Usuario.objects.get(username='assigned-user')
-        self.assertEqual(assigned.tipo_acceso_ubicacion, 'division')
-        self.assertEqual(assigned.division_acceso_id, assigned_division.pk)
+        self.assertEqual(
+            set(assigned.divisiones_acceso.values_list('pk', flat=True)),
+            {assigned_division.pk, second_division.pk},
+        )
+        self.assertEqual(
+            response.data['tipos_acceso_ubicacion'],
+            ['division', 'zona', 'departamento'],
+        )
+        self.assertEqual(response.data['zonas_acceso'], [self.zone.pk])
+        self.assertEqual(response.data['departamentos_acceso'], [self.department.pk])
         unassigned_division = Proceso.objects.create(nombre='División sin asignaciones')
         deletion = self.client.delete(f'/api/procesos/{unassigned_division.pk}/')
         self.assertEqual(deletion.status_code, 204)

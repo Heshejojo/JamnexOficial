@@ -25,77 +25,27 @@ class Rol(models.Model):
 
 
 class Usuario(AbstractUser):
-    class TipoAccesoUbicacion(models.TextChoices):
-        DIVISION = 'division', 'División'
-        ZONA = 'zona', 'Zona'
-        DEPARTAMENTO = 'departamento', 'Departamento'
-
     rol = models.ForeignKey('Rol', on_delete=models.SET_NULL, null=True, blank=True, related_name='usuarios')
     activo = models.BooleanField(default=True)
     permisos = models.JSONField(default=default_permisos)
-    tipo_acceso_ubicacion = models.CharField(
-        max_length=16,
-        choices=TipoAccesoUbicacion.choices,
-        blank=True,
-        default='',
-    )
-    division_acceso = models.ForeignKey(
+    divisiones_acceso = models.ManyToManyField(
         'areas.Proceso',
-        on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='usuarios_con_acceso',
     )
-    zona_acceso = models.ForeignKey(
+    zonas_acceso = models.ManyToManyField(
         'areas.Subproceso',
-        on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='usuarios_con_acceso',
     )
-    departamento_acceso = models.ForeignKey(
+    departamentos_acceso = models.ManyToManyField(
         'areas.Area',
-        on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='usuarios_con_acceso',
     )
     ultimo_login = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        constraints = [
-            models.CheckConstraint(
-                condition=(
-                    models.Q(
-                        tipo_acceso_ubicacion='',
-                        division_acceso__isnull=True,
-                        zona_acceso__isnull=True,
-                        departamento_acceso__isnull=True,
-                    )
-                    | models.Q(
-                        tipo_acceso_ubicacion='division',
-                        division_acceso__isnull=False,
-                        zona_acceso__isnull=True,
-                        departamento_acceso__isnull=True,
-                    )
-                    | models.Q(
-                        tipo_acceso_ubicacion='zona',
-                        division_acceso__isnull=True,
-                        zona_acceso__isnull=False,
-                        departamento_acceso__isnull=True,
-                    )
-                    | models.Q(
-                        tipo_acceso_ubicacion='departamento',
-                        division_acceso__isnull=True,
-                        zona_acceso__isnull=True,
-                        departamento_acceso__isnull=False,
-                    )
-                ),
-                name='usuario_ubicacion_acceso_coherente',
-            ),
-        ]
 
     def __str__(self):
         return self.email or self.username

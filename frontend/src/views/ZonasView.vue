@@ -109,8 +109,12 @@
 
     <section v-else class="assigned-location-panel">
       <p class="eyebrow">Acceso geográfico autorizado</p>
-      <h3>{{ accessTypeLabel }}</h3>
-      <p v-if="assignedLocation">{{ assignedLocation.nombre }}</p>
+      <div v-if="assignedLocationGroups.length" class="assigned-location-groups">
+        <div v-for="group in assignedLocationGroups" :key="group.type">
+          <strong>{{ group.label }}</strong>
+          <ul><li v-for="name in group.names" :key="name">{{ name }}</li></ul>
+        </div>
+      </div>
       <p v-else>Tu cuenta no tiene una ubicación asignada. Solicita al administrador que configure el acceso.</p>
     </section>
 
@@ -269,21 +273,31 @@ const isLocationAdmin = computed(() => {
   const role = auth.user?.rol?.nombre?.toUpperCase();
   return role === 'ADMIN' || (auth.user?.is_superuser && role !== 'CONSULTA');
 });
-const accessTypeLabel = computed(() => ({
-  division: 'División asignada',
-  zona: 'Zona asignada',
-  departamento: 'Departamento asignado',
-}[auth.user?.tipo_acceso_ubicacion] || 'Sin acceso asignado'));
-const assignedLocation = computed(() => {
-  const type = auth.user?.tipo_acceso_ubicacion;
-  const options = {
-    division: processes.value,
-    zona: subprocesos.value,
-    departamento: areas.value,
-  }[type] || [];
-  const id = auth.user?.[`${type}_acceso`];
-  return options.find((location) => location.id === id) || null;
-});
+const assignedLocationGroups = computed(() => [
+  {
+    type: 'division',
+    label: 'Divisiones autorizadas',
+    ids: auth.user?.divisiones_acceso || [],
+    locations: processes.value,
+  },
+  {
+    type: 'zona',
+    label: 'Zonas autorizadas',
+    ids: auth.user?.zonas_acceso || [],
+    locations: subprocesos.value,
+  },
+  {
+    type: 'departamento',
+    label: 'Departamentos autorizados',
+    ids: auth.user?.departamentos_acceso || [],
+    locations: areas.value,
+  },
+].map((group) => ({
+  ...group,
+  names: group.ids
+    .map((id) => group.locations.find((location) => location.id === id)?.nombre)
+    .filter(Boolean),
+})).filter((group) => group.names.length));
 
 const canViewDevices = computed(() => auth.user?.is_superuser
   || auth.user?.rol?.nombre?.toUpperCase() === 'CONSULTA'
@@ -655,6 +669,10 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .assigned-location-panel { padding: 24px; border: 1px solid #DCE3EE; border-radius: 12px; background: #fff; }
 .assigned-location-panel h3 { margin: 0 0 8px; color: #121A2B; }
 .assigned-location-panel p:last-child { margin-bottom: 0; color: #5B6B82; }
+.assigned-location-groups { display: grid; gap: 12px; }
+.assigned-location-groups strong { color: #243247; font-size: .82rem; }
+.assigned-location-groups ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 0; padding: 0; list-style: none; }
+.assigned-location-groups li { padding: 5px 8px; border: 1px solid #DCE3EE; border-radius: 7px; color: #167A39; background: #F4FBF6; font-size: .78rem; }
 .devices-heading { margin-bottom: 16px; padding-bottom: 15px; border-bottom: 1px solid #EEF1F5; }
 .devices-heading h3 { font-size: 1.12rem; letter-spacing: -.02em; }
 .panel-caption { font-size: .78rem; }
