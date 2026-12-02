@@ -1,12 +1,1 @@
-oseluis@debianpostgresdlspiloto:~/JamnexCFE$ git pull
-remote: Enumerating objects: 5, done.
-remote: Counting objects: 100% (5/5), done.
-remote: Compressing objects: 100% (2/2), done.
-remote: Total 3 (delta 1), reused 3 (delta 1), pack-reused 0 (from 0)
-Desempaquetando objetos: 100% (3/3), 385 bytes | 385.00 KiB/s, listo.
-Desde github.com:Heshejojo/JamnexOficial
-   0d29ccf..d16abb9  main       -> origin/main
-Actualizando 0d29ccf..d16abb9
-Fast-forward
- h.txt | 9 ++-------
- 1 file changed, 2 insertions(+), 7 deletions(-)
+sudo -u postgres psql -d jamnex -c "SELECT (SELECT count(*) FROM public.dispositivos_dispositivo) AS dispositivos, (SELECT count(*) FROM public.sims_sim) AS sims, (SELECT count(*) FROM jmn_base.areas) AS areas, (SELECT count(*) FROM jmn_priv.usuarios) AS usuarios;"
