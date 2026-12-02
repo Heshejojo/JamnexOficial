@@ -1,7 +1,7 @@
-joseluis@debianpostgresdlspiloto:~/JamnexCFE$ pg_dump -h 127.0.0.1 -p 5432 -U adminpostgres -Fc -d jamnex -f "$HOME/jamnex_respaldo.dump"
-createdb -h 127.0.0.1 -p 5432 -U adminpostgres -T template0 jamnexdb
-pg_restore -h 127.0.0.1 -p 5432 -U adminpostgres --no-owner --no-privileges -d jamnexdb "$HOME/jamnex_respaldo.dump"
-Contraseña: 
-pg_dump: error: falló la conexión al servidor en «127.0.0.1», puerto 5432: FATAL:  la autentificación password falló para el usuario «adminpostgres»
-falló la conexión al servidor en «127.0.0.1», puerto 5432: FATAL:  la autentificación password falló para el usuario «adminpostgres»
-Contraseña: 
+sudo -u postgres pg_dump -Fc -d jamnex -f /tmp/jamnex_respaldo.dump
+
+sudo -u postgres psql -Atc "SELECT datname FROM pg_database WHERE datname = 'jamnexdb';"
+
+sudo -u postgres createdb -T template0 jamnexdb
+sudo -u postgres pg_restore --no-owner --no-privileges -d jamnexdb /tmp/jamnex_respaldo.dump
+
