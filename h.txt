@@ -1,6 +1,2 @@
-ERROR:  permiso denegado al esquema jmn_base
-LINE 8: FROM jmn_base.areas a
-             ^ 
-
-SQL state: 42501
-Character: 359
+GRANT USAGE ON SCHEMA jmn_base TO adminpostgres;
+GRANT SELECT ON TABLE jmn_base.areas, jmn_base.subprocesos, jmn_base.procesos TO adminpostgres;
