@@ -17,3 +17,4 @@ jmn_division_id |      jmn_division      | public_proceso_id | public_proceso | 
               15 | VALLE DE MEXICO NORTE  |                   |                | FALTA EN public.procesos
               16 | VALLE DE MEXICO SUR    |                   |                | FALTA EN public.procesos
 (16 filas)
+sudo -u postgres psql -d jamnexdb -c 'SELECT id, nombre FROM public.procesos ORDER BY nombre;'
