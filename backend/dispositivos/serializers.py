@@ -1,66 +1,8 @@
 """Validación de metadatos, estado y sincronizaciones de dispositivos."""
 
-import hashlib
-
-from django.db import transaction
 from rest_framework import serializers
 
-from .models import AsignacionDispositivo, Dispositivo, MobileAppRelease
-
-
-class MobileAppReleaseSerializer(serializers.ModelSerializer):
-    """Valida APKs y genera metadatos para su administración y descarga."""
-
-    apk = serializers.FileField(write_only=True)
-    file_size = serializers.IntegerField(source='apk.size', read_only=True)
-
-    class Meta:
-        model = MobileAppRelease
-        fields = [
-            'id', 'version_code', 'version_name', 'apk', 'sha256',
-            'release_notes', 'is_active', 'file_size', 'created_at',
-        ]
-        read_only_fields = ['id', 'sha256', 'is_active', 'file_size', 'created_at']
-        extra_kwargs = {'version_code': {'min_value': 1}}
-
-    def validate_version_code(self, value):
-        latest = MobileAppRelease.objects.filter(is_active=True).first()
-        if latest and value <= latest.version_code:
-            raise serializers.ValidationError(
-                'El número de compilación debe ser mayor que la versión publicada.'
-            )
-        return value
-
-    def validate_apk(self, value):
-        if not value.name.lower().endswith('.apk'):
-            raise serializers.ValidationError('El archivo debe tener extensión .apk.')
-        if value.size == 0:
-            raise serializers.ValidationError('El archivo APK está vacío.')
-        if value.size > 100 * 1024 * 1024:
-            raise serializers.ValidationError('La APK no puede superar 100 MB.')
-        return value
-
-    def create(self, validated_data):
-        apk = validated_data['apk']
-        digest = hashlib.sha256()
-        for chunk in apk.chunks():
-            digest.update(chunk)
-        apk.seek(0)
-
-        with transaction.atomic():
-            latest = MobileAppRelease.objects.select_for_update().filter(
-                is_active=True,
-            ).first()
-            if latest and validated_data['version_code'] <= latest.version_code:
-                raise serializers.ValidationError({
-                    'version_code': 'El número de compilación debe ser mayor que la versión publicada.'
-                })
-            MobileAppRelease.objects.filter(is_active=True).update(is_active=False)
-            return MobileAppRelease.objects.create(
-                **validated_data,
-                sha256=digest.hexdigest(),
-                uploaded_by=self.context['request'].user,
-            )
+from .models import AsignacionDispositivo, Dispositivo
 
 
 class DispositivoSerializer(serializers.ModelSerializer):

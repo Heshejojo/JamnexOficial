@@ -1,17 +1,14 @@
 """Pruebas de API para identidad, actividad, consumo y presencia de SIM."""
 
 from datetime import timedelta
-import hashlib
-import tempfile
 
 from django.contrib.auth import get_user_model
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from consumos.models import Consumo
-from dispositivos.models import Dispositivo, MobileAppRelease
+from dispositivos.models import Dispositivo
 from dispositivos.serializers import DispositivoSerializer
 from redes.models import RegistroRed
 from redes.serializers import RegistroRedSerializer
@@ -713,109 +710,3 @@ class DeviceSimTransferTest(TestCase):
         conflict.refresh_from_db()
         self.assertEqual(self.sim.dispositivo, self.source)
         self.assertEqual(conflict.status, SimTransferConflict.Status.DISMISSED)
-
-
-class MobileAppReleaseApiTest(TestCase):
-    """Verifica publicación administrativa y entrega autenticada de APKs."""
-
-    def setUp(self):
-        self.media_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.media_dir.cleanup)
-        settings_override = override_settings(MEDIA_ROOT=self.media_dir.name)
-        settings_override.enable()
-        self.addCleanup(settings_override.disable)
-
-        self.client = APIClient()
-        registration = self.client.post(
-            '/api/device/register/',
-            {'device_uuid': 'ota-test-device'},
-            format='json',
-        )
-        self.device_headers = {
-            'HTTP_AUTHORIZATION': f"Device {registration.data['token']}",
-        }
-
-    def test_device_checks_version_and_downloads_release_with_device_auth(self):
-        apk_content = b'test apk bytes'
-        release = MobileAppRelease.objects.create(
-            version_code=17,
-            version_name='1.1.13',
-            apk=SimpleUploadedFile('jamnex.apk', apk_content),
-            sha256=hashlib.sha256(apk_content).hexdigest(),
-            is_active=True,
-        )
-
-        response = self.client.get(
-            '/api/device/app-update/?current_version_code=16',
-            **self.device_headers,
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.data['available'])
-        self.assertEqual(response.data['sha256'], hashlib.sha256(apk_content).hexdigest())
-
-        download = self.client.get(
-            f"/api{response.data['download_endpoint']}",
-            **self.device_headers,
-        )
-
-        self.assertEqual(download.status_code, 200)
-        self.assertEqual(b''.join(download.streaming_content), apk_content)
-        self.assertEqual(download['Content-Type'], 'application/vnd.android.package-archive')
-
-        same_version = self.client.get(
-            '/api/device/app-update/?current_version_code=17',
-            **self.device_headers,
-        )
-        self.assertEqual(same_version.status_code, 200)
-        self.assertFalse(same_version.data['available'])
-
-        unavailable = self.client.get(
-            f'/api/device/app-update/{release.pk}/download/',
-        )
-        self.assertEqual(unavailable.status_code, 403)
-
-    def test_only_administrators_can_publish_releases(self):
-        user = get_user_model().objects.create_user(
-            username='ota-viewer',
-            email='ota-viewer@example.com',
-            password='test-password',
-        )
-        self.client.force_authenticate(user=user)
-
-        response = self.client.post('/api/mobile/releases/')
-
-        self.assertEqual(response.status_code, 403)
-
-    def test_admin_upload_hashes_apk_and_replaces_active_release(self):
-        old_release = MobileAppRelease.objects.create(
-            version_code=16,
-            version_name='1.1.12',
-            apk=SimpleUploadedFile('old.apk', b'old apk'),
-            sha256=hashlib.sha256(b'old apk').hexdigest(),
-            is_active=True,
-        )
-        admin = get_user_model().objects.create_superuser(
-            username='ota-admin',
-            email='ota-admin@example.com',
-            password='test-password',
-        )
-        self.client.force_authenticate(user=admin)
-        new_apk = b'new apk'
-
-        response = self.client.post(
-            '/api/mobile/releases/',
-            {
-                'version_code': '17',
-                'version_name': '1.1.13',
-                'release_notes': 'Mejoras generales',
-                'apk': SimpleUploadedFile('jamnex.apk', new_apk),
-            },
-            format='multipart',
-        )
-
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data['sha256'], hashlib.sha256(new_apk).hexdigest())
-        self.assertTrue(response.data['is_active'])
-        old_release.refresh_from_db()
-        self.assertFalse(old_release.is_active)

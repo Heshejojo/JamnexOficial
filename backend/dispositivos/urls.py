@@ -4,8 +4,6 @@ from django.urls import path
 
 from .views import (
     DeviceConsumptionView,
-    DeviceAppUpdateCheckView,
-    DeviceAppUpdateDownloadView,
     DeviceIdentityView,
     DeviceNetworkView,
     DeviceRegisterView,
@@ -15,14 +13,10 @@ from .views import (
     DeviceSimStatusView,
     DispositivoDetailAPIView,
     DispositivoListCreateAPIView,
-    MobileAppReleaseAdminView,
 )
 
 urlpatterns = [
     path('device/register/', DeviceRegisterView.as_view(), name='device-register'),
-    path('device/app-update/', DeviceAppUpdateCheckView.as_view(), name='device-app-update-check'),
-    path('device/app-update/<int:pk>/download/', DeviceAppUpdateDownloadView.as_view(), name='device-app-update-download'),
-    path('mobile/releases/', MobileAppReleaseAdminView.as_view(), name='mobile-app-releases'),
     path('device/status/', DeviceStatusView.as_view(), name='device-status'),
     path('device/identity/', DeviceIdentityView.as_view(), name='device-identity'),
     path('device/consumption/', DeviceConsumptionView.as_view(), name='device-consumption'),

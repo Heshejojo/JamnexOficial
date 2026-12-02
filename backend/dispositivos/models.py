@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 
-from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -69,31 +68,6 @@ class CredencialDispositivo(models.Model):
 
     def __str__(self):
         return f'Credencial de {self.dispositivo}'
-
-
-class MobileAppRelease(models.Model):
-    """APK publicada para ofrecer actualizaciones a los dispositivos registrados."""
-
-    version_code = models.PositiveIntegerField(unique=True)
-    version_name = models.CharField(max_length=32)
-    apk = models.FileField(upload_to='mobile/releases/')
-    sha256 = models.CharField(max_length=64)
-    release_notes = models.TextField(blank=True)
-    is_active = models.BooleanField(default=True)
-    uploaded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='mobile_app_releases',
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ['-version_code']
-
-    def __str__(self):
-        return f'Jamnex {self.version_name} ({self.version_code})'
 
 
 class AsignacionDispositivo(models.Model):

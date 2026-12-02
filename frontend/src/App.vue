@@ -28,9 +28,6 @@
         <router-link v-if="can('usuarios')" to="/usuarios" class="nav-item" exact-active-class="active">
           <Users class="nav-icon" aria-hidden="true" />Usuarios
         </router-link>
-        <router-link v-if="isAdministrator" to="/actualizaciones" class="nav-item" exact-active-class="active">
-          <Download class="nav-icon" aria-hidden="true" />Actualizaciones
-        </router-link>
       </nav>
 
       <div class="sidebar-footer">
@@ -67,7 +64,7 @@
 // Contenedor autenticado: muestra la navegación permitida y mantiene actualizados los permisos.
 import { computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { CreditCard, Download, LayoutDashboard, MapPin, Smartphone, Users } from '@lucide/vue';
+import { CreditCard, LayoutDashboard, MapPin, Smartphone, Users } from '@lucide/vue';
 import { useAuthStore } from './stores/auth';
 
 const auth = useAuthStore();
@@ -87,8 +84,6 @@ const roleName = computed(() => auth.user?.rol?.nombre || 'Superadmin');
 const can = (key) => auth.user?.is_superuser
   || auth.user?.rol?.nombre?.toUpperCase() === 'CONSULTA'
   || auth.user?.permisos?.[key] === true;
-const isAdministrator = computed(() => auth.user?.is_superuser
-  || auth.user?.rol?.nombre?.toUpperCase() === 'ADMIN');
 const initials = computed(() => {
   const base = userName.value || 'A';
   return base
@@ -110,10 +105,6 @@ onUnmounted(() => window.clearInterval(permissionRefreshTimer));
 watch(() => auth.user, () => {
   const currentRoute = router.currentRoute.value;
   if (!auth.user) return;
-  if (currentRoute.meta.adminOnly && !isAdministrator.value) {
-    router.replace('/sin-acceso');
-    return;
-  }
   const currentPermission = currentRoute.meta.permiso;
   if (!currentPermission || can(currentPermission)) return;
   const fallback = permissionRoutes.find(({ key }) => can(key));
