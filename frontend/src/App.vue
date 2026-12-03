@@ -23,7 +23,7 @@
           <CreditCard class="nav-icon" aria-hidden="true" />SIMs
         </router-link>
         <router-link v-if="can('zonas')" to="/zonas" class="nav-item" exact-active-class="active">
-          <MapPin class="nav-icon" aria-hidden="true" />Ubicaciones
+          <MapPin class="nav-icon" aria-hidden="true" />Consultas
         </router-link>
         <router-link v-if="can('usuarios')" to="/usuarios" class="nav-item" exact-active-class="active">
           <Users class="nav-icon" aria-hidden="true" />Usuarios
@@ -48,7 +48,7 @@
 
     <main class="main-panel">
       <router-view v-slot="{ Component }">
-        <keep-alive include="DispositivosView">
+        <keep-alive include="DispositivosView,SimsView,ZonasView">
           <component :is="Component" />
         </keep-alive>
       </router-view>

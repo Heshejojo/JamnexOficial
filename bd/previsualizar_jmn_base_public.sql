@@ -67,7 +67,26 @@ LEFT JOIN public.subprocesos s ON s.id = a.subproceso_id
 LEFT JOIN public.procesos p ON p.id = s.proceso_id
 ORDER BY p.nombre, s.nombre, a.nombre;
 
--- Clasificaciones procesos_zona y sus asociaciones para revisar por separado.
+-- Clasificaciones que el importador agrega como departamentos sin zona.
+SELECT
+    pz.pz_id,
+    trim(pz.pz_nombre) AS departamento_origen,
+    a.id AS public_area_id,
+    a.nombre AS public_departamento,
+    CASE
+        WHEN a.id IS NULL THEN 'FALTA EN public.areas'
+        ELSE 'YA EXISTE'
+    END AS estado
+FROM jmn_base.procesos_zona pz
+LEFT JOIN public.areas a
+    ON a.subproceso_id IS NULL
+   AND upper(regexp_replace(trim(a.nombre), '[[:space:]]+', ' ', 'g'))
+     = upper(regexp_replace(trim(pz.pz_nombre), '[[:space:]]+', ' ', 'g'))
+WHERE upper(regexp_replace(trim(pz.pz_nombre), '[[:space:]]+', ' ', 'g'))
+    IN ('CCC', 'COMERCIAL', 'MEDICION')
+ORDER BY pz.pz_id;
+
+-- Asociaciones de clasificación de origen: se consultan aparte y no se importan como zonas.
 SELECT
     pz.pz_id,
     pz.pz_nombre,

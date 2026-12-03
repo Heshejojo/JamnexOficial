@@ -1,5 +1,7 @@
 """API de inicio de sesión, perfil propio y administración de cuentas y roles."""
 
+from django.db.models import Q
+
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -60,10 +62,9 @@ class UsuarioLocationOptionsAPIView(APIView):
         departments = Area.objects.select_related(
             'subproceso',
             'subproceso__proceso',
-        ).filter(
-            activo=True,
-            subproceso__activo=True,
-            subproceso__proceso__activo=True,
+        ).filter(activo=True).filter(
+            Q(subproceso__isnull=True)
+            | Q(subproceso__activo=True, subproceso__proceso__activo=True)
         ).order_by('nombre')
         return Response({
             'divisions': [{'id': item.pk, 'nombre': item.nombre} for item in divisions],
@@ -81,9 +82,11 @@ class UsuarioLocationOptionsAPIView(APIView):
                     'id': item.pk,
                     'nombre': item.nombre,
                     'zona_id': item.subproceso_id,
-                    'zona_nombre': item.subproceso.nombre,
-                    'division_id': item.subproceso.proceso_id,
-                    'division_nombre': item.subproceso.proceso.nombre,
+                    'zona_nombre': item.subproceso.nombre if item.subproceso_id else None,
+                    'division_id': item.subproceso.proceso_id if item.subproceso_id else None,
+                    'division_nombre': (
+                        item.subproceso.proceso.nombre if item.subproceso_id else None
+                    ),
                 }
                 for item in departments
             ],

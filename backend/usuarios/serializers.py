@@ -172,9 +172,13 @@ class UsuarioAdminSerializer(LocationAccessRepresentationMixin, serializers.Mode
             })
         if any(
             not location.activo
-            or location.subproceso_id is None
-            or not location.subproceso.activo
-            or not location.subproceso.proceso.activo
+            or (
+                location.subproceso_id is not None
+                and (
+                    not location.subproceso.activo
+                    or not location.subproceso.proceso.activo
+                )
+            )
             for location in assignments['departamentos_acceso']
         ):
             raise serializers.ValidationError({

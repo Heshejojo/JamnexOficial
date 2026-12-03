@@ -23,10 +23,9 @@ def get_location_assignments(user):
         'division': list(user.divisiones_acceso.filter(activo=True)),
         'zona': list(user.zonas_acceso.filter(activo=True, proceso__activo=True)),
         'departamento': list(
-            user.departamentos_acceso.filter(
-                activo=True,
-                subproceso__activo=True,
-                subproceso__proceso__activo=True,
+            user.departamentos_acceso.filter(activo=True).filter(
+                Q(subproceso__isnull=True)
+                | Q(subproceso__activo=True, subproceso__proceso__activo=True)
             )
         ),
     }
@@ -45,10 +44,9 @@ def allowed_area_ids(user):
     if not (division_ids or zone_ids or department_ids):
         return Area.objects.none().values_list('pk', flat=True)
 
-    active_areas = Area.objects.filter(
-        activo=True,
-        subproceso__activo=True,
-        subproceso__proceso__activo=True,
+    active_areas = Area.objects.filter(activo=True).filter(
+        Q(subproceso__isnull=True)
+        | Q(subproceso__activo=True, subproceso__proceso__activo=True)
     )
     scope = Q()
     if division_ids:

@@ -136,4 +136,46 @@ BEGIN
 END;
 $$;
 
+-- Conserva las clasificaciones operativas como departamentos independientes.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT expected.nombre
+        FROM (VALUES ('CCC'), ('COMERCIAL'), ('MEDICION')) AS expected(nombre)
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM jmn_base.procesos_zona src
+            WHERE upper(regexp_replace(trim(src.pz_nombre), '[[:space:]]+', ' ', 'g'))
+                = expected.nombre
+        )
+    ) THEN
+        RAISE EXCEPTION 'Falta CCC, COMERCIAL o MEDICION en jmn_base.procesos_zona';
+    END IF;
+END;
+$$;
+
+INSERT INTO public.areas (nombre, descripcion, activo, subproceso_id)
+SELECT DISTINCT ON (src.nombre_normalizado)
+    src.nombre,
+    '',
+    true,
+    NULL
+FROM (
+    SELECT
+        trim(pz_nombre) AS nombre,
+        upper(regexp_replace(trim(pz_nombre), '[[:space:]]+', ' ', 'g')) AS nombre_normalizado
+    FROM jmn_base.procesos_zona
+    WHERE upper(regexp_replace(trim(pz_nombre), '[[:space:]]+', ' ', 'g'))
+        IN ('CCC', 'COMERCIAL', 'MEDICION')
+) src
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.areas dst
+    WHERE dst.subproceso_id IS NULL
+      AND upper(regexp_replace(trim(dst.nombre), '[[:space:]]+', ' ', 'g'))
+        = src.nombre_normalizado
+)
+ORDER BY src.nombre_normalizado, src.nombre
+ON CONFLICT DO NOTHING;
+
 COMMIT;

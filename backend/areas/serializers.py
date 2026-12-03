@@ -1,5 +1,7 @@
 """Validación y representación de procesos, áreas y zonas."""
 
+from django.db.models import Q
+
 from rest_framework import serializers
 
 from dispositivos.models import Dispositivo
@@ -103,7 +105,10 @@ class AreaSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer)
 class DispositivoZonaSerializer(LocationScopedSerializerMixin, serializers.ModelSerializer):
     area_id = serializers.PrimaryKeyRelatedField(
         source='area',
-        queryset=Area.objects.filter(activo=True, subproceso__activo=True, subproceso__proceso__activo=True),
+        queryset=Area.objects.filter(activo=True).filter(
+            Q(subproceso__isnull=True)
+            | Q(subproceso__activo=True, subproceso__proceso__activo=True)
+        ),
         required=False,
         allow_null=True,
     )
@@ -133,8 +138,9 @@ class DispositivoZonaSerializer(LocationScopedSerializerMixin, serializers.Model
             fields['area_id'].queryset = Area.objects.filter(
                 pk__in=allowed_area_ids(request.user),
                 activo=True,
-                subproceso__activo=True,
-                subproceso__proceso__activo=True,
+            ).filter(
+                Q(subproceso__isnull=True)
+                | Q(subproceso__activo=True, subproceso__proceso__activo=True)
             )
         return fields
 

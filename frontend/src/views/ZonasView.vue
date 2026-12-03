@@ -4,7 +4,7 @@
     <header class="page-header">
       <div>
         <p class="eyebrow">Organización territorial</p>
-        <h2>Ubicaciones</h2>
+        <h2>Consultas</h2>
         <p class="page-caption">Administra divisiones, zonas y departamentos para organizar tus terminales.</p>
       </div>
       <div class="topbar-actions">
@@ -104,6 +104,25 @@
             <button v-if="isLocationAdmin" class="delete-item" type="button" title="Eliminar departamento" aria-label="Eliminar departamento" @click="deleteCatalog('area', area)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
           </span>
         </div>
+        <div v-if="unassignedAreas.length" class="unassigned-catalog" aria-label="Departamentos sin zona asignada">
+          <p>Departamentos sin zona asignada</p>
+          <div
+            v-for="area in unassignedAreas"
+            :key="area.id"
+            class="catalog-row"
+            :class="{ selected: selectedArea?.id === area.id, inactive: !area.activo }"
+          >
+            <button class="catalog-select" type="button" @click="selectArea(area)">
+              <span class="catalog-copy">
+                <strong>{{ area.nombre }}</strong>
+                <small class="catalog-status" :class="area.activo ? 'active' : 'inactive'">
+                  {{ deviceCount(area.id) }} {{ deviceCount(area.id) === 1 ? 'terminal' : 'terminales' }} · {{ area.activo ? 'Activa' : 'Inactiva' }}
+                </small>
+              </span>
+              <ChevronRight class="ui-icon chevron" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </article>
     </section>
 
@@ -124,7 +143,11 @@
           <p class="eyebrow">Asignación de terminales</p>
           <h3>{{ selectedArea ? `Terminales del departamento ${selectedArea.nombre}` : 'Selecciona un departamento' }}</h3>
           <p v-if="selectedArea" class="panel-caption">
-            {{ selectedProcess?.nombre }} <span>›</span> {{ selectedSubproceso?.nombre }} <span>›</span> {{ selectedArea.nombre }}
+            <template v-if="selectedArea.subproceso_id">
+              {{ selectedProcess?.nombre }} <span>›</span> {{ selectedSubproceso?.nombre }} <span>›</span>
+            </template>
+            <template v-else>Sin zona asignada <span>›</span></template>
+            {{ selectedArea.nombre }}
           </p>
           <p v-else class="panel-caption">Elige un departamento arriba para consultar o asignar terminales.</p>
         </div>
@@ -245,6 +268,7 @@ import { useAuthStore } from '../stores/auth';
 
 const auth = useAuthStore();
 const router = useRouter();
+defineOptions({ name: 'ZonasView' });
 const processes = ref([]);
 const subprocesos = ref([]);
 const areas = ref([]);
@@ -309,6 +333,7 @@ const visibleSubprocesos = computed(() => selectedProcess.value
 const visibleAreas = computed(() => selectedSubproceso.value
   ? areas.value.filter((item) => item.subproceso_id === selectedSubproceso.value.id)
   : []);
+const unassignedAreas = computed(() => areas.value.filter((item) => item.subproceso_id === null));
 const currentDevices = computed(() => selectedArea.value
   ? devices.value.filter((item) => item.area_id === selectedArea.value.id)
   : []);
@@ -347,14 +372,17 @@ async function loadData() {
     ]);
     processes.value = unwrap(processResponse);
     subprocesos.value = unwrap(divisionResponse);
-    areas.value = unwrap(zoneResponse).filter((area) => area.subproceso_id !== null);
+    areas.value = unwrap(zoneResponse);
     devices.value = unwrap(deviceResponse);
     selectedProcess.value = processes.value.find((item) => item.id === selectedIds.process) || null;
     selectedSubproceso.value = subprocesos.value.find((item) =>
       item.id === selectedIds.division && item.proceso_id === selectedProcess.value?.id
     ) || null;
     selectedArea.value = areas.value.find((item) =>
-      item.id === selectedIds.zone && item.subproceso_id === selectedSubproceso.value?.id
+      item.id === selectedIds.zone && (
+        item.subproceso_id === selectedSubproceso.value?.id
+        || item.subproceso_id === null
+      )
     ) || null;
     lastSync.value = new Date().toLocaleTimeString('es-MX', {
       hour: '2-digit',
@@ -610,6 +638,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .card-heading small { display: block; max-width: 180px; margin-top: 3px; overflow: hidden; color: #64748b; font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
 .add-btn { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 8px 9px; border: 1px solid #BFE6CB; border-radius: 7px; color: #167A39; background: #F0FAF3; font-size: .72rem; font-weight: 800; cursor: pointer; }
 .catalog-row { display: flex; width: 100%; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 8px 6px 10px; border: 1px solid #E5EAF1; border-radius: 7px; color: #243247; background: #fff; }
+.unassigned-catalog { margin-top: 14px; padding-top: 12px; border-top: 1px solid #EEF1F5; }
+.unassigned-catalog > p { margin: 0 0 8px; color: #64748b; font-size: .73rem; font-weight: 800; }
 .catalog-row:hover,.catalog-row.selected { border-color: #8BC99A; background: #F0FAF3; }.catalog-row.inactive { opacity: .58; }
 .catalog-select { display: flex; min-width: 0; flex: 1; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; border: 0; color: inherit; background: transparent; text-align: left; cursor: pointer; }
 .catalog-copy,.device-copy { display: grid; min-width: 0; gap: 4px; }.catalog-copy strong,.device-copy strong { overflow: hidden; color: #172337; font-size: .83rem; text-overflow: ellipsis; white-space: nowrap; }.catalog-copy small,.device-copy small { overflow: hidden; color: #64748b; font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }

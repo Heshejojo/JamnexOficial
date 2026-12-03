@@ -172,7 +172,7 @@ const permissionOptions = [
   { key: 'dashboard', label: 'Dashboard' },
   { key: 'dispositivos', label: 'Dispositivos' },
   { key: 'sims', label: 'SIMs' },
-  { key: 'zonas', label: 'Ubicaciones' },
+  { key: 'zonas', label: 'Consultas' },
   { key: 'usuarios', label: 'Usuarios' },
 ];
 const isConsultaRole = computed(() => assignableRoles.value.some(
@@ -250,6 +250,9 @@ function toggleLocation(typeKey, locationId, selected) {
 function formatLocationOption(typeKey, location) {
   if (typeKey === 'zona') return `${location.nombre} · ${location.division_nombre}`;
   if (typeKey === 'departamento') {
+    if (location.zona_id === null || location.zona_id === undefined) {
+      return `${location.nombre} · Sin zona asignada`;
+    }
     return `${location.nombre} · ${location.division_nombre} › ${location.zona_nombre}`;
   }
   return location.nombre;

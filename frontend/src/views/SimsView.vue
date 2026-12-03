@@ -225,12 +225,13 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue';
 import { ArrowLeftRight, ChartColumn, ChevronRight, Circle, CircleCheck, CircleX, Clock, CreditCard, Download, Fingerprint, Gauge, Globe2, MapPin, Network, Pencil, Plane, RadioTower, Settings2, Signal, Trash2, TriangleAlert, X as XIcon } from '@lucide/vue';
 import api from '../services/api';
 import { useAuthStore } from '../stores/auth';
 
 const auth = useAuthStore();
+defineOptions({ name: 'SimsView' });
 const sims = ref([]);
 const selectedSim = ref(null);
 const query = ref('');
@@ -712,14 +713,21 @@ function selectDetail(sim) {
 
 let refreshTimer = null;
 
-onMounted(() => {
+function activateView() {
+  if (refreshTimer) return;
   loadSims();
   refreshTimer = setInterval(loadSims, 30000);
-});
+}
 
-onBeforeUnmount(() => {
-  if (refreshTimer) clearInterval(refreshTimer);
-});
+function deactivateView() {
+  if (!refreshTimer) return;
+  clearInterval(refreshTimer);
+  refreshTimer = null;
+}
+
+onActivated(activateView);
+onDeactivated(deactivateView);
+onBeforeUnmount(deactivateView);
 </script>
 
 <style scoped>
