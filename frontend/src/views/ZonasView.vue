@@ -36,11 +36,6 @@
             <span class="catalog-copy"><strong>{{ process.nombre }}</strong><small class="catalog-status" :class="process.activo ? 'active' : 'inactive'">{{ process.activo ? 'Activa' : 'Inactiva' }}</small></span>
             <ChevronRight class="ui-icon chevron" aria-hidden="true" />
           </button>
-          <span class="row-tools">
-            <button v-if="isLocationAdmin" type="button" title="Editar división" aria-label="Editar división" @click="openEdit('proceso', process)"><Pencil class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="isLocationAdmin" type="button" :class="process.activo ? 'toggle-active' : 'toggle-inactive'" :title="process.activo ? 'Desactivar' : 'Activar'" :aria-label="`${process.activo ? 'Desactivar' : 'Activar'} división`" @click="toggleActive('proceso', process)"><component :is="process.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="isLocationAdmin" class="delete-item" type="button" title="Eliminar división" aria-label="Eliminar división" @click="deleteCatalog('proceso', process)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
-          </span>
         </div>
       </article>
 
@@ -67,11 +62,6 @@
             <span class="catalog-copy"><strong>{{ division.nombre }}</strong><small class="catalog-status" :class="division.activo ? 'active' : 'inactive'">{{ division.activo ? 'Activa' : 'Inactiva' }}</small></span>
             <ChevronRight class="ui-icon chevron" aria-hidden="true" />
           </button>
-          <span class="row-tools">
-            <button v-if="isLocationAdmin" type="button" title="Editar zona" aria-label="Editar zona" @click="openEdit('subproceso', division)"><Pencil class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="isLocationAdmin" type="button" :class="division.activo ? 'toggle-active' : 'toggle-inactive'" :title="division.activo ? 'Desactivar' : 'Activar'" :aria-label="`${division.activo ? 'Desactivar' : 'Activar'} zona`" @click="toggleActive('subproceso', division)"><component :is="division.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="isLocationAdmin" class="delete-item" type="button" title="Eliminar zona" aria-label="Eliminar zona" @click="deleteCatalog('subproceso', division)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
-          </span>
         </div>
       </article>
 
@@ -98,11 +88,6 @@
             <span class="catalog-copy"><strong>{{ area.nombre }}</strong><small class="catalog-status" :class="area.activo ? 'active' : 'inactive'">{{ deviceCount(area.id) }} {{ deviceCount(area.id) === 1 ? 'terminal' : 'terminales' }} · {{ area.activo ? 'Activa' : 'Inactiva' }}</small></span>
             <ChevronRight class="ui-icon chevron" aria-hidden="true" />
           </button>
-          <span class="row-tools">
-            <button v-if="isLocationAdmin" type="button" title="Editar departamento" aria-label="Editar departamento" @click="openEdit('area', area)"><Pencil class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="isLocationAdmin" type="button" :class="area.activo ? 'toggle-active' : 'toggle-inactive'" :title="area.activo ? 'Desactivar' : 'Activar'" :aria-label="`${area.activo ? 'Desactivar' : 'Activar'} departamento`" @click="toggleActive('area', area)"><component :is="area.activo ? ToggleRight : ToggleLeft" class="ui-icon" aria-hidden="true" /></button>
-            <button v-if="isLocationAdmin" class="delete-item" type="button" title="Eliminar departamento" aria-label="Eliminar departamento" @click="deleteCatalog('area', area)"><Trash2 class="ui-icon" aria-hidden="true" /></button>
-          </span>
         </div>
         <div v-if="unassignedAreas.length" class="unassigned-catalog" aria-label="Departamentos sin zona asignada">
           <p>Departamentos sin zona asignada</p>
@@ -262,7 +247,7 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { ChevronRight, CircleCheck, CircleX, Pencil, Plus, Smartphone, Trash2, ToggleLeft, ToggleRight, X as XIcon } from '@lucide/vue';
+import { ChevronRight, CircleCheck, CircleX, Plus, Smartphone, X as XIcon } from '@lucide/vue';
 import api from '../services/api';
 import { useAuthStore } from '../stores/auth';
 
@@ -400,6 +385,14 @@ async function loadData() {
 }
 
 function selectProcess(process) {
+  if (selectedProcess.value?.id === process.id) {
+    selectedProcess.value = null;
+    selectedSubproceso.value = null;
+    selectedArea.value = null;
+    actionError.value = '';
+    actionSuccess.value = '';
+    return;
+  }
   selectedProcess.value = process;
   selectedSubproceso.value = null;
   selectedArea.value = null;
@@ -408,6 +401,13 @@ function selectProcess(process) {
 }
 
 function selectSubproceso(division) {
+  if (selectedSubproceso.value?.id === division.id) {
+    selectedSubproceso.value = null;
+    selectedArea.value = null;
+    actionError.value = '';
+    actionSuccess.value = '';
+    return;
+  }
   selectedSubproceso.value = division;
   selectedArea.value = null;
   actionError.value = '';
@@ -415,6 +415,12 @@ function selectSubproceso(division) {
 }
 
 function selectArea(area) {
+  if (selectedArea.value?.id === area.id) {
+    selectedArea.value = null;
+    actionError.value = '';
+    actionSuccess.value = '';
+    return;
+  }
   selectedArea.value = area;
   actionError.value = '';
   actionSuccess.value = '';
