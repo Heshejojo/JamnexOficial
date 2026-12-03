@@ -463,9 +463,13 @@ function selectDetail(item) {
   selectedDevice.value = item;
   void loadDeviceDetails(item.id);
   nextTick(() => {
-    detailPanelElement.value?.scrollIntoView({
+    const detailPanel = detailPanelElement.value;
+    if (!detailPanel) return;
+
+    const top = detailPanel.getBoundingClientRect().top + window.scrollY - 16;
+    window.scrollTo({
+      top: Math.max(0, top),
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      block: 'start',
     });
   });
 }
