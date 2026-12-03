@@ -100,6 +100,7 @@ class JamnexSyncWorker(
 
 		val telephony = applicationContext.getSystemService(TelephonyManager::class.java)
 		val memory = ActivityManager.MemoryInfo()
+		// MemoryInfo y StatFs devuelven capacidades del sistema en bytes.
 		(applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
 			.getMemoryInfo(memory)
 		val storage = StatFs(Environment.getDataDirectory().path)
@@ -110,6 +111,7 @@ class JamnexSyncWorker(
 			IntentFilter(Intent.ACTION_BATTERY_CHANGED),
 		)
 		val batteryLevel = battery?.let {
+			// EXTRA_LEVEL es una fracción de EXTRA_SCALE, no un porcentaje directo.
 			val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
 			val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
 			if (level < 0 || scale <= 0) null
@@ -163,6 +165,7 @@ class JamnexSyncWorker(
 				"battery_status" to batteryStatus,
 				"connected" to connection.first,
 				"ram_total" to ramTotalMb,
+				// Se deriva del total menos lo disponible; nunca reporta uso negativo.
 				"ram_usada" to (ramTotalMb - ramAvailableMb).coerceAtLeast(0),
 				"ram_disponible" to ramAvailableMb,
 				"almacenamiento_total" to storageTotalMb,
@@ -185,6 +188,7 @@ class JamnexSyncWorker(
 		// null significa que no fue posible leer SIMs; una lista vacía es un resultado válido.
 		val subscriptionRead = activeSubscriptions()
 		val subscriptions = subscriptionRead.orEmpty()
+		// Se informa cada SIM por separado para conservar ranura, operador e identificador.
 		subscriptions.forEach { subscription ->
 			token = postDevice(
 				baseUrl,
@@ -226,6 +230,7 @@ class JamnexSyncWorker(
 		val dataSimSlot = defaultDataSimSlot(subscriptions)
 		val monthDays = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
 		val monthlyUsage = mobileUsageMb(monthDays)
+		// Envía una medición por cada día del mes hasta hoy; los días sin lectura se omiten.
 		for (dayOffset in 0 until monthDays) {
 			val dailyUsage = mobileUsageForDay(dayOffset)
 			if (dailyUsage == null) continue
@@ -279,6 +284,7 @@ class JamnexSyncWorker(
 			response = request(baseUrl, endpoint, effectivePayload, currentToken)
 		}
 		if (response.first in 200..299) return currentToken
+		// 404 solo se tolera en endpoints marcados como opcionales por compatibilidad.
 		if (allowNotFound && response.first == HttpURLConnection.HTTP_NOT_FOUND) {
 			Log.w("JamnexSyncWorker", "El backend aún no admite $endpoint; se omite este reporte")
 			return currentToken
@@ -290,6 +296,7 @@ class JamnexSyncWorker(
 			error("Backend respondió HTTP ${response.first} en $endpoint: ${response.second}")
 		}
 		val refreshedToken = registerDevice(baseUrl, devicePayload)
+		// Repite el evento una vez con la credencial nueva; otros errores salen al Worker.
 		val retryResponse = request(baseUrl, endpoint, effectivePayload, refreshedToken)
 		if (allowNotFound && retryResponse.first == HttpURLConnection.HTTP_NOT_FOUND) {
 			Log.w("JamnexSyncWorker", "El backend aún no admite $endpoint; se omite este reporte")
@@ -365,6 +372,7 @@ class JamnexSyncWorker(
 		return try {
 			val telephony = applicationContext.getSystemService(TelephonyManager::class.java)
 			val subscriberId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				// Android 10+ restringe este ID; NetworkStatsManager puede consultar con null.
 				null
 			} else {
 				telephony.subscriberId ?: return null

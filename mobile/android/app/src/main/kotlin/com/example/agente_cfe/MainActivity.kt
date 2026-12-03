@@ -183,6 +183,7 @@ class MainActivity : FlutterActivity() {
 				// Una sesión fija las redes disponibles para varios POST consecutivos.
 				"beginNetworkSession" -> Thread {
 					try {
+						// La espera de redes puede durar varios segundos; no bloquear el hilo de Flutter.
 						val session = ApiNetworkClient(applicationContext).openSession()
 						synchronized(apiNetworkSessionLock) {
 							apiNetworkSession?.close()
@@ -215,6 +216,7 @@ class MainActivity : FlutterActivity() {
 					}
 					Thread {
 						try {
+							// Reutiliza la sesión de la sincronización o abre una temporal para llamadas aisladas.
 							val session = synchronized(apiNetworkSessionLock) { apiNetworkSession }
 							val response = if (session != null) {
 								session.post(baseUrl, endpoint, JSONObject(payload), token)
@@ -318,6 +320,7 @@ class MainActivity : FlutterActivity() {
 					try {
 						result.success(collectTelemetry())
 					} catch (_: Exception) {
+						// Flutter interpreta el mapa vacío como telemetría aún no disponible.
 						result.success(emptyMap<String, Any?>())
 					}
 				}.start()
@@ -359,6 +362,7 @@ class MainActivity : FlutterActivity() {
 					}.distinctBy { it.subscriptionId }
 				}
 				if (subscriptions.isEmpty()) {
+					// La lectura sí tuvo éxito: cero resultados significa que no hay SIM activa.
 					result.success(
 						mapOf(
 							"readable" to true,
@@ -420,6 +424,7 @@ class MainActivity : FlutterActivity() {
 		val availableStorageBytes = storage.availableBytes.toDouble()
 		val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
 		val batteryPercent = battery?.let {
+			// Android da nivel y escala por separado; normaliza el resultado y limita a 0-100.
 			val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
 			val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
 			if (level < 0 || scale <= 0) null
@@ -428,6 +433,7 @@ class MainActivity : FlutterActivity() {
 		val temperature = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
 			?.takeUnless { it == Int.MIN_VALUE }?.div(10.0)
 
+		// Todos los tamaños salen en MB; las claves coinciden con DeviceService en Flutter.
 		return mapOf(
 			"device_uuid" to Settings.Secure.getString(
 				contentResolver,
@@ -494,6 +500,7 @@ class MainActivity : FlutterActivity() {
 				add(java.util.Calendar.DAY_OF_YEAR, -(days - 1))
 			}
 			val subscriberId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				// Desde Android 10 el identificador de suscriptor está restringido; la API acepta null.
 				null
 			} else {
 				(getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).subscriberId

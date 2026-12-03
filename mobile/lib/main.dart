@@ -10,7 +10,7 @@ import 'services/device_service.dart';
 import 'providers/sync_provider.dart';
 import 'widgets/edit_identity_dialog.dart';
 
-/// Arranca la interfaz Flutter del agente Jamnex.
+/// Arranca la interfaz del agente Jamnex para capturar y sincronizar el teléfono.
 void main() {
   runApp(const AgenteCfeApp());
 }
@@ -42,6 +42,7 @@ class AgenteCfeApp extends StatelessWidget {
 class DeviceAgentHome extends StatefulWidget {
   const DeviceAgentHome({super.key});
 
+  /// Crea el estado que conserva la última captura y coordina las sincronizaciones.
   @override
   State<DeviceAgentHome> createState() => _DeviceAgentHomeState();
 }
@@ -66,8 +67,9 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     _initialize();
   }
 
-  /// Restaura credenciales y cola, configura WorkManager y realiza una captura.
+  /// Restaura la sesión local, agenda trabajo en segundo plano e inicia el primer envío.
   Future<void> _initialize() async {
+    // Leer token y cola en paralelo evita retrasar el arranque esperando una tarea tras otra.
     await Future.wait([
       _apiService.loadDeviceToken(),
       _syncProvider.load(),
@@ -88,6 +90,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     await _collectAndSend();
   }
 
+  /// Captura el estado del teléfono, compone reportes y los envía en orden.
   Future<void> _collectAndSend() async {
     // Evita que el botón, el arranque y una acción del usuario dupliquen una captura.
     if (_isLoading) return;
@@ -104,8 +107,10 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
       await _apiService.loadDeviceToken();
       final collectedSnapshot = await _deviceService.collectDeviceSnapshot();
       var snapshot = collectedSnapshot;
+      // Si Android no entrega UUID, el identificador alternativo permite registrar el equipo.
       final deviceUuid = snapshot.deviceId ??
           'flutter-${DateTime.now().millisecondsSinceEpoch}';
+      // Mantiene separada la captura del sistema de la copia corregida por el usuario.
       snapshot = _applyIdentityOverrides(snapshot, deviceUuid);
       if (mounted) {
         setState(() {
@@ -116,6 +121,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
       // La API recibe registro, estado, red, SIMs y consumo como eventos separados.
       final devicePayload = snapshot.toBackendPayload()
         ..['device_uuid'] = deviceUuid;
+      // El evento de estado incluye solo campos que cambian en cada lectura.
       final statusPayload = <String, dynamic>{
         'device_uuid': deviceUuid,
         'battery_percent': snapshot.batteryPercent,
@@ -225,6 +231,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
           );
         }
         // Los cambios de serie/ICCID no se agregan a la cola de telemetría general.
+        // Se muestran como pendientes si fallan; la siguiente sincronización los vuelve a intentar.
         if (identityPayload.isNotEmpty) {
           try {
             await _apiService.postDeviceJson(
@@ -288,6 +295,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     }
   }
 
+  /// Recupera del almacenamiento las correcciones manuales de serie e ICCID.
   Future<void> _loadIdentityOverrides() async {
     // Las correcciones manuales se guardan localmente y sobreviven a reinicios.
     final preferences = await SharedPreferences.getInstance();
@@ -324,6 +332,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     }
   }
 
+  /// Devuelve una copia de la captura con las correcciones manuales vigentes.
   DeviceSnapshot _applyIdentityOverrides(
     DeviceSnapshot snapshot,
     String deviceUuid,
@@ -338,6 +347,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     return snapshot.copyWith(serial: _serialOverride, sims: sims);
   }
 
+  /// Obtiene un identificador de SIM estable para vincular sus correcciones locales.
   String _simUuid(String deviceUuid, Map<String, dynamic> sim) {
     // La suscripción es el identificador preferido; la ranura es el respaldo estable.
     final subscriptionId = sim['subscription_id']?.toString().trim();
@@ -347,6 +357,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     return 'sim-$deviceUuid-${sim['slot'] ?? 0}';
   }
 
+  /// Permite editar serie e ICCID, persiste el cambio y solicita una sincronización.
   Future<void> _editIdentity() async {
     final snapshot = _snapshot;
     if (snapshot == null) return;
@@ -415,6 +426,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     await _collectAndSend();
   }
 
+  /// Envía un evento y mantiene compatibilidad con backends que no conocen el estado SIM.
   Future<void> _postDeviceEvent(
     String endpoint,
     Map<String, dynamic> payload,
@@ -436,6 +448,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     );
   }
 
+  /// Abre la solicitud de permisos nativos y muestra un error si Android no responde.
   Future<void> _requestDevicePermissions() async {
     // Android controla los permisos de telefonía y el acceso especial a estadísticas.
     try {
@@ -454,8 +467,8 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
     }
   }
 
+  /// Convierte las etiquetas de conectividad de la interfaz al contrato de la API.
   String _networkType(String? connectionType) {
-    // Convierte las etiquetas de presentación al vocabulario que espera la API.
     switch (connectionType) {
       case 'Wi‑Fi':
         return 'WIFI';
@@ -623,6 +636,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
   }
 }
 
+/// Tarjeta destacada con consumo diario y progreso respecto al límite configurado.
 class _MobileDataHero extends StatelessWidget {
   final DeviceSnapshot? snapshot;
 
@@ -706,6 +720,7 @@ class _MobileDataHero extends StatelessWidget {
   }
 }
 
+/// Panel expandible con recursos del equipo, conectividad y datos de cada SIM.
 class _MonitoringPanel extends StatelessWidget {
   final DeviceSnapshot? snapshot;
 
@@ -731,7 +746,7 @@ class _MonitoringPanel extends StatelessWidget {
         : value.toString();
   }
 
-  /// Presenta una etiqueta y su valor con el mismo diseño en todas las secciones.
+  /// Presenta una fila accesible de etiqueta y valor para los detalles técnicos.
   Widget _detail(String label, String value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -870,6 +885,7 @@ class _MonitoringPanel extends StatelessWidget {
     );
   }
 
+  /// Renderiza los recursos como tarjeta expandible o como bloque compacto.
   Widget _resourceCard(
       {required String title,
       required IconData icon,

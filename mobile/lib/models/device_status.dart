@@ -1,10 +1,13 @@
 /// Modelo ligero de estado del dispositivo para serializaciones auxiliares.
 class DeviceStatus {
+  // Identificadores y versión del dispositivo.
   final String? deviceId;
   final String? model;
   final String? androidVersion;
+  // Estado observado al momento del reporte.
   final int? batteryLevel;
   final bool? connected;
+  // Fecha/hora del reporte en el formato que proporciona el llamador.
   final String? timestamp;
 
   DeviceStatus({

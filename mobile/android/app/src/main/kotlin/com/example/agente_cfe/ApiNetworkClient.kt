@@ -82,6 +82,7 @@ class ApiNetworkClient(context: Context) {
 		}
 
 		try {
+			// NetworkCallback puede completarse en otro hilo; el latch sincroniza el resultado.
 			available.await(NETWORK_REQUEST_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
 		} catch (error: InterruptedException) {
 			Thread.currentThread().interrupt()
@@ -109,6 +110,7 @@ class ApiNetworkClient(context: Context) {
 			payload: JSONObject,
 			token: String?,
 		): Pair<Int, String> {
+			// Descarta redes perdidas y prueba la siguiente ruta si falla la primera.
 			val networks = availableNetworks(baseUrl)
 			if (networks.isEmpty()) {
 				throw IOException("No hay una red celular ni Wi-Fi disponible para la API.")
@@ -133,6 +135,7 @@ class ApiNetworkClient(context: Context) {
 				cellular?.network?.get()?.let { "celular" to it },
 				wifi?.network?.get()?.let { "Wi-Fi" to it },
 			)
+			// Para la dirección interna se prefiere Wi-Fi; si falla, post() intenta celular.
 			return if (baseUrl == DEFAULT_API_BASE_URL) {
 				networks.sortedBy { if (it.first == "Wi-Fi") 0 else 1 }
 			} else {
