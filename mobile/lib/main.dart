@@ -47,13 +47,15 @@ class DeviceAgentHome extends StatefulWidget {
   State<DeviceAgentHome> createState() => _DeviceAgentHomeState();
 }
 
-class _DeviceAgentHomeState extends State<DeviceAgentHome> {
+class _DeviceAgentHomeState extends State<DeviceAgentHome>
+    with WidgetsBindingObserver {
   // Estos servicios separan la captura, la comunicación HTTP y la cola offline.
   final DeviceService _deviceService = DeviceService();
   final ApiService _apiService = ApiService();
   final SyncProvider _syncProvider = SyncProvider();
   static const MethodChannel _simChannel = MethodChannel('agente_cfe/sim');
   bool _isLoading = false;
+  bool _permissionRefreshPending = false;
   String _status = 'Pendiente';
   String _lastSync = 'Nunca';
   String? _identitySyncError;
@@ -64,7 +66,22 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initialize();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _permissionRefreshPending) {
+      _permissionRefreshPending = false;
+      _collectAndSend();
+    }
   }
 
   /// Restaura la sesión local, agenda trabajo en segundo plano e inicia el primer envío.
@@ -450,10 +467,16 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
 
   /// Abre la solicitud de permisos nativos y muestra un error si Android no responde.
   Future<void> _requestDevicePermissions() async {
-    // Android controla los permisos de telefonía y el acceso especial a estadísticas.
+    _permissionRefreshPending = true;
     try {
-      await _simChannel.invokeMethod<void>('requestPermissions');
+      final result =
+          await _simChannel.invokeMethod<String>('requestPermissions');
+      if (result == 'granted') {
+        _permissionRefreshPending = false;
+        await _collectAndSend();
+      }
     } on PlatformException catch (error) {
+      _permissionRefreshPending = false;
       debugPrint('No se pudieron solicitar permisos del dispositivo: $error');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -463,7 +486,15 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
         );
       }
     } on MissingPluginException catch (error) {
+      _permissionRefreshPending = false;
       debugPrint('El canal Android de permisos no está disponible: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Esta acción requiere la versión Android de Jamnex.'),
+          ),
+        );
+      }
     }
   }
 
@@ -552,9 +583,9 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome> {
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: _requestDevicePermissions,
+                    onPressed: _isLoading ? null : _requestDevicePermissions,
                     icon: const Icon(Icons.security_rounded),
-                    label: const Text('Solicitar permisos de SIM'),
+                    label: const Text('Conceder permisos'),
                   ),
                 ),
               ],

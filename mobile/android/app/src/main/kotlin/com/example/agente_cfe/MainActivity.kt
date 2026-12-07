@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.usage.NetworkStatsManager
 import android.app.ActivityManager
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
@@ -61,11 +62,12 @@ class MainActivity : FlutterActivity() {
 		) == AppOpsManager.MODE_ALLOWED
 	}
 
-	/** Abre una sola vez la pantalla de ajustes si Android exige acceso de uso. */
-	private fun requestUsageAccessIfNeeded() {
-		if (hasUsageAccess() || usageAccessPromptShown) return
+	/** Abre los ajustes de acceso de uso; los toques manuales pueden volver a intentarlo. */
+	private fun requestUsageAccessIfNeeded(force: Boolean = false): Boolean {
+		if (hasUsageAccess() || (!force && usageAccessPromptShown)) return false
 		usageAccessPromptShown = true
 		startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+		return true
 	}
 
 	/** Enumera permisos runtime necesarios para consultar SIMs e identidad del teléfono. */
@@ -88,10 +90,28 @@ class MainActivity : FlutterActivity() {
 	}
 
 	/** Solicita permisos faltantes y devuelve si la lectura debe esperar al usuario. */
-	private fun requestRequiredPermissionsIfNeeded(): Boolean {
+	private fun requestRequiredPermissionsIfNeeded(manual: Boolean = false): Boolean {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
 		val missingPermissions = requiredRuntimePermissions()
+		if (missingPermissions.isNotEmpty() && manual) {
+			val preferences = getSharedPreferences("JamnexPermissions", Context.MODE_PRIVATE)
+			val requestedBefore = preferences.getBoolean("runtime_permissions_requested", false)
+			val permanentlyDenied = requestedBefore && missingPermissions.any {
+				!ActivityCompat.shouldShowRequestPermissionRationale(this, it)
+			}
+			if (permanentlyDenied) {
+				startActivity(
+					Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+						.setData(Uri.parse("package:$packageName")),
+				)
+				return true
+			}
+		}
 		if (missingPermissions.isNotEmpty() && !permissionRequestInProgress) {
+			getSharedPreferences("JamnexPermissions", Context.MODE_PRIVATE)
+				.edit()
+				.putBoolean("runtime_permissions_requested", true)
+				.apply()
 			permissionRequestInProgress = true
 			ActivityCompat.requestPermissions(this, missingPermissions, permissionRequestCode)
 		}
@@ -239,10 +259,13 @@ class MainActivity : FlutterActivity() {
 		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
 			// Este canal expone permisos y telemetría de telefonía al código Flutter.
 			if (call.method == "requestPermissions") {
-				if (!requestRequiredPermissionsIfNeeded()) {
-					requestUsageAccessIfNeeded()
+				if (requestRequiredPermissionsIfNeeded(manual = true)) {
+					result.success("runtime")
+				} else if (requestUsageAccessIfNeeded(force = true)) {
+					result.success("usage_settings")
+				} else {
+					result.success("granted")
 				}
-				result.success(null)
 				return@setMethodCallHandler
 			}
 
