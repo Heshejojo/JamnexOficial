@@ -4,6 +4,7 @@ from django.urls import path
 
 from .views import (
     DeviceConsumptionView,
+    DeviceInfoView,
     DeviceIdentityView,
     DeviceNetworkView,
     DeviceRegisterView,
@@ -17,6 +18,7 @@ from .views import (
 
 urlpatterns = [
     path('device/register/', DeviceRegisterView.as_view(), name='device-register'),
+    path('device/info/', DeviceInfoView.as_view(), name='device-info'),
     path('device/status/', DeviceStatusView.as_view(), name='device-status'),
     path('device/identity/', DeviceIdentityView.as_view(), name='device-identity'),
     path('device/consumption/', DeviceConsumptionView.as_view(), name='device-consumption'),

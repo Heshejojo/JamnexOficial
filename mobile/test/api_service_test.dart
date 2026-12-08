@@ -65,4 +65,57 @@ void main() {
     );
   });
 
+  test('refreshes the device token when reading its information', () async {
+    SharedPreferences.setMockInitialValues({'device_token': 'stale-token'});
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    const channel = MethodChannel('agente_cfe/api');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      final arguments = call.arguments as Map<dynamic, dynamic>;
+      final token = arguments['token'] as String?;
+      if (call.method == 'getJson' && token == 'stale-token') {
+        return {
+          'statusCode': 403,
+          'body': '{"detail":"Las credenciales no son válidas."}',
+        };
+      }
+      if (call.method == 'postJson' &&
+          arguments['endpoint'] == '/device/register/') {
+        return {
+          'statusCode': 201,
+          'body': '{"token":"fresh-token"}',
+        };
+      }
+      if (call.method == 'getJson' && token == 'fresh-token') {
+        return {
+          'statusCode': 200,
+          'body': '{"departamento":"CCC","sims":[]}',
+        };
+      }
+      throw StateError('Solicitud inesperada: ${call.method}');
+    });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    final apiService = ApiService();
+    await apiService.loadDeviceToken();
+    final info = await apiService.getDeviceInfo(
+      registrationPayload: {'device_uuid': 'test-device'},
+    );
+
+    expect(info['departamento'], 'CCC');
+    expect(calls.map((call) => call.method).toList(), [
+      'getJson',
+      'postJson',
+      'getJson',
+    ]);
+  });
 }

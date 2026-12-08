@@ -129,6 +129,29 @@ class ApiNetworkClient(context: Context) {
 			throw lastError ?: IOException("No se pudo enviar la solicitud a la API.")
 		}
 
+		fun get(
+			baseUrl: String,
+			endpoint: String,
+			token: String?,
+		): Pair<Int, String> {
+			val networks = availableNetworks(baseUrl)
+			if (networks.isEmpty()) {
+				throw IOException("No hay una red celular ni Wi-Fi disponible para la API.")
+			}
+
+			var lastError: IOException? = null
+			for ((label, network) in networks) {
+				try {
+					Log.i(TAG, "Consultando $endpoint por $label a $baseUrl")
+					return getOnNetwork(network, baseUrl, endpoint, token)
+				} catch (error: IOException) {
+					Log.w(TAG, "Falló $endpoint por $label: ${error.message}", error)
+					lastError = error
+				}
+			}
+			throw lastError ?: IOException("No se pudo consultar la API.")
+		}
+
 		private fun availableNetworks(baseUrl: String): List<Pair<String, Network>> {
 			// Usa únicamente el endpoint configurado; no intenta dominios ni rutas alternas.
 			val networks = listOfNotNull(
@@ -167,6 +190,25 @@ class ApiNetworkClient(context: Context) {
 			connection.outputStream.use { output ->
 				output.write(payload.toString().toByteArray(Charsets.UTF_8))
 			}
+			val status = connection.responseCode
+			val bodyStream = if (status in 200..299) connection.inputStream else connection.errorStream
+			val body = bodyStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+			return status to body
+		} finally {
+			connection.disconnect()
+		}
+	}
+
+	private fun getOnNetwork(
+		network: Network,
+		baseUrl: String,
+		endpoint: String,
+		token: String?,
+	): Pair<Int, String> {
+		val connection = openApiConnection(network, baseUrl, endpoint)
+		try {
+			connection.requestMethod = "GET"
+			if (token != null) connection.setRequestProperty("Authorization", "Device $token")
 			val status = connection.responseCode
 			val bodyStream = if (status in 200..299) connection.inputStream else connection.errorStream
 			val body = bodyStream?.bufferedReader()?.use { it.readText() }.orEmpty()

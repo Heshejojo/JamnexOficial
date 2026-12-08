@@ -1,14 +1,17 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'device_info_page.dart';
 import 'models/device_snapshot.dart';
 import 'services/api_service.dart';
 import 'services/device_service.dart';
 import 'providers/sync_provider.dart';
-import 'widgets/edit_identity_dialog.dart';
+import 'widgets/capture_identity_dialog.dart';
 
 /// Arranca la interfaz del agente Jamnex para capturar y sincronizar el teléfono.
 void main() {
@@ -56,24 +59,36 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
   static const MethodChannel _simChannel = MethodChannel('agente_cfe/sim');
   bool _isLoading = false;
   bool _permissionRefreshPending = false;
+  bool _deviceInfoRouteOpen = false;
+  bool? _notificationAvailable;
   String _status = 'Pendiente';
   String _lastSync = 'Nunca';
   String? _identitySyncError;
   DeviceSnapshot? _snapshot;
   String? _serialOverride;
+  String? _deviceUuid;
   final Map<String, Map<String, dynamic>> _iccidOverrides = {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _simChannel.setMethodCallHandler(_handleNativeCall);
     _initialize();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _simChannel.setMethodCallHandler(null);
     super.dispose();
+  }
+
+  Future<dynamic> _handleNativeCall(MethodCall call) async {
+    if (call.method == 'openDeviceInfo') {
+      await _simChannel.invokeMethod<void>('acknowledgeDeviceInfoOpen');
+      await _openDeviceInfo();
+    }
   }
 
   @override
@@ -105,6 +120,46 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
     }
 
     await _collectAndSend();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final shouldOpen = await _simChannel.invokeMethod<bool>(
+          'consumePendingDeviceInfoOpen',
+        );
+        if (shouldOpen == true) await _openDeviceInfo();
+      } on MissingPluginException catch (error) {
+        debugPrint('No se pudo leer la acción de la notificación: $error');
+      }
+    }
+  }
+
+  Future<void> _openDeviceInfo() async {
+    if (!mounted || _deviceInfoRouteOpen) return;
+    _deviceInfoRouteOpen = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => DeviceInfoPage(
+            snapshot: _snapshot,
+            loadServerInfo: _loadServerDeviceInfo,
+          ),
+        ),
+      );
+    } finally {
+      _deviceInfoRouteOpen = false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _loadServerDeviceInfo() async {
+    final snapshot = _snapshot ?? await _deviceService.collectDeviceSnapshot();
+    final deviceUuid = _deviceUuid ??
+        snapshot.deviceId ??
+        'flutter-${DateTime.now().millisecondsSinceEpoch}';
+    _deviceUuid = deviceUuid;
+    final registrationPayload = snapshot.toBackendPayload()
+      ..['device_uuid'] = deviceUuid;
+    return _apiService.getDeviceInfo(
+      registrationPayload: registrationPayload,
+    );
   }
 
   /// Captura el estado del teléfono, compone reportes y los envía en orden.
@@ -127,12 +182,30 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
       // Si Android no entrega UUID, el identificador alternativo permite registrar el equipo.
       final deviceUuid = snapshot.deviceId ??
           'flutter-${DateTime.now().millisecondsSinceEpoch}';
+      _deviceUuid = deviceUuid;
       // Mantiene separada la captura del sistema de la copia corregida por el usuario.
       snapshot = _applyIdentityOverrides(snapshot, deviceUuid);
       if (mounted) {
         setState(() {
           _snapshot = snapshot;
         });
+      }
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final notificationShown = await _simChannel.invokeMethod<bool>(
+            'showDeviceInfoNotification',
+          );
+          if (mounted) {
+            setState(() {
+              _notificationAvailable = notificationShown == true;
+            });
+          }
+        } on PlatformException catch (error) {
+          debugPrint(
+              'No se pudo mostrar la ficha en la barra de estado: $error');
+        } on MissingPluginException catch (error) {
+          debugPrint('No está disponible el canal de notificaciones: $error');
+        }
       }
 
       // La API recibe registro, estado, red, SIMs y consumo como eventos separados.
@@ -183,12 +256,8 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
           },
         });
       }
-      // Solo se envían correcciones manuales de SIM que siguen presentes en el equipo.
-      final currentSimIds =
-          snapshot.sims.map((sim) => _simUuid(deviceUuid, sim)).toSet();
-      final identitySims = _iccidOverrides.entries
-          .where((entry) => currentSimIds.contains(entry.key))
-          .map((entry) {
+      // Incluye ICCIDs leídos por OCR aunque el permiso impida enumerar las SIM.
+      final identitySims = _iccidOverrides.entries.map((entry) {
         final slot = entry.value['slot'];
         return <String, dynamic>{
           if (slot is int && slot >= 0)
@@ -312,7 +381,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
     }
   }
 
-  /// Recupera del almacenamiento las correcciones manuales de serie e ICCID.
+  /// Recupera los identificadores verificados mediante OCR y conserva instalaciones previas.
   Future<void> _loadIdentityOverrides() async {
     // Las correcciones manuales se guardan localmente y sobreviven a reinicios.
     final preferences = await SharedPreferences.getInstance();
@@ -374,33 +443,28 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
     return 'sim-$deviceUuid-${sim['slot'] ?? 0}';
   }
 
-  /// Permite editar serie e ICCID, persiste el cambio y solicita una sincronización.
+  /// Lee serie e ICCID de capturas, persiste las selecciones y sincroniza.
   Future<void> _editIdentity() async {
     final snapshot = _snapshot;
     if (snapshot == null) return;
 
-    // Prepara etiquetas y valores iniciales para cada ICCID editable en el diálogo.
     final deviceUuid =
         snapshot.deviceId ?? 'flutter-${DateTime.now().millisecondsSinceEpoch}';
     final simTargets = <String, Map<String, dynamic>>{};
-    final initialIccids = <String, String>{};
     for (var index = 0; index < snapshot.sims.length; index++) {
       final sim = snapshot.sims[index];
       final simUuid = _simUuid(deviceUuid, sim);
       simTargets[simUuid] = {
         'sim_uuid': simUuid,
-        if (sim['slot'] is num) 'slot': (sim['slot'] as num).toInt(),
-        'label': 'ICCID · SIM ${index + 1}',
+        'slot': sim['slot'] is num ? (sim['slot'] as num).toInt() : index,
       };
-      initialIccids[simUuid] = sim['iccid']?.toString() ?? '';
     }
 
     final updates = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => EditIdentityDialog(
-        serial: snapshot.serial ?? '',
+      builder: (_) => CaptureIdentityDialog(
+        deviceUuid: deviceUuid,
         simTargets: simTargets,
-        initialIccids: initialIccids,
       ),
     );
     if (updates == null || !mounted) return;
@@ -517,6 +581,11 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
       appBar: AppBar(
         title: const Text('Jamnex'),
         actions: [
+          IconButton(
+            tooltip: 'Información del equipo',
+            onPressed: _openDeviceInfo,
+            icon: const Icon(Icons.info_outline_rounded),
+          ),
           Chip(
             label: Text(_status),
             backgroundColor: _status == 'Sincronizado'
@@ -571,24 +640,35 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
                   onPressed:
                       _snapshot == null || _isLoading ? null : _editIdentity,
                   icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Editar serie e ICCID'),
+                  label: const Text('Leer serie e ICCID desde capturas'),
                 ),
               ),
               const SizedBox(height: 18),
               _MobileDataHero(snapshot: _snapshot),
-              const SizedBox(height: 20),
-              _MonitoringPanel(snapshot: _snapshot),
-              if (_snapshot?.simsReadable != true) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _isLoading ? null : _requestDevicePermissions,
-                    icon: const Icon(Icons.security_rounded),
-                    label: const Text('Conceder permisos'),
+              if (_notificationAvailable == false) ...[
+                const SizedBox(height: 12),
+                const Card(
+                  color: Color(0xFFFFF7ED),
+                  child: Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Text(
+                      'Activa las notificaciones de Jamnex para mantener '
+                      'la ficha del equipo en la barra superior.',
+                    ),
                   ),
                 ),
               ],
+              const SizedBox(height: 20),
+              _MonitoringPanel(snapshot: _snapshot),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _isLoading ? null : _requestDevicePermissions,
+                  icon: const Icon(Icons.security_rounded),
+                  label: const Text('Conceder permisos'),
+                ),
+              ),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(18),

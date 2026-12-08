@@ -104,6 +104,25 @@ class DeviceRegisterView(APIView):
         return Response({'device_id': device.id, 'device_uuid': device.device_uuid, 'token': raw_token}, status=status.HTTP_201_CREATED)
 
 
+class DeviceInfoView(APIView):
+    """Devuelve al equipo autenticado su identidad, SIMs y departamento asignado."""
+
+    authentication_classes = [DeviceAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        device = request.user
+        sims = Sim.objects.filter(dispositivo=device, activo=True).order_by('slot', 'id')
+        return Response({
+            'modelo': device.modelo,
+            'serial': device.serial,
+            'imei_1': device.imei_1,
+            'imei_2': device.imei_2,
+            'departamento': device.area.nombre if device.area_id else None,
+            'sims': list(sims.values('iccid', 'numero_telefonico', 'slot')),
+        })
+
+
 class DeviceStatusView(APIView):
     """Recibe el estado del equipo y sus mediciones actuales."""
 
@@ -168,27 +187,63 @@ class DeviceIdentityView(APIView):
             for sim_data in data.get('sims', []):
                 sims = Sim.objects.select_for_update().filter(
                     dispositivo=device,
-                    activo=True,
                 )
                 sim = None
                 if sim_data.get('sim_uuid'):
                     sim = sims.filter(sim_uuid=sim_data['sim_uuid']).first()
-                elif 'slot' in sim_data:
+                    if sim is None and Sim.objects.filter(
+                        sim_uuid=sim_data['sim_uuid'],
+                    ).exists():
+                        raise NotFound('No se encontró la SIM de este dispositivo.')
+                if sim is None and 'slot' in sim_data:
+                    sim = sims.filter(slot=sim_data['slot'], activo=True).order_by('-updated_at').first()
+                if sim is None and 'slot' in sim_data:
                     sim = sims.filter(slot=sim_data['slot']).order_by('-updated_at').first()
-                if sim is None:
-                    raise NotFound('No se encontró la SIM de este dispositivo.')
-
                 iccid = sim_data['iccid'].strip()
                 normalized_iccid = normalize_iccid(iccid)
-                if normalized_iccid and Sim.objects.exclude(pk=sim.pk).filter(
+                existing_iccid = Sim.objects.select_for_update().filter(
                     iccid_normalized=normalized_iccid,
-                ).exists():
+                ).first() if normalized_iccid else None
+                if sim is None and existing_iccid is not None:
+                    if existing_iccid.dispositivo_id != device.pk:
+                        raise ValidationError({
+                            'iccid': 'Ese ICCID ya está asignado a otro dispositivo.'
+                        })
+                    sim = existing_iccid
+                if sim is None:
+                    if existing_iccid is not None:
+                        raise ValidationError({
+                            'iccid': 'Ese ICCID ya está registrado en otra ranura.'
+                        })
+                    slot = sim_data.get('slot')
+                    sim_uuid = sim_data.get('sim_uuid') or f'ocr-device-{device.pk}-slot-{slot}'
+                    if Sim.objects.filter(sim_uuid=sim_uuid).exists():
+                        sim_uuid = f'ocr-device-{device.pk}-slot-{slot}'
+                    sim = Sim.objects.create(
+                        dispositivo=device,
+                        sim_uuid=sim_uuid,
+                        slot=slot,
+                        iccid=iccid,
+                        activo=True,
+                    )
+
+                if existing_iccid is not None and existing_iccid.pk != sim.pk:
                     raise ValidationError({
                         'iccid': 'Ese ICCID ya está asignado a otra SIM.'
                     })
 
                 sim.iccid = iccid
-                sim.save(update_fields=['iccid', 'updated_at'])
+                update_fields = ['iccid', 'updated_at']
+                if sim_data.get('slot') is not None:
+                    sim.slot = sim_data['slot']
+                    update_fields.append('slot')
+                if sim.dispositivo_id is None:
+                    sim.dispositivo = device
+                    update_fields.append('dispositivo')
+                if not sim.activo:
+                    sim.activo = True
+                    update_fields.append('activo')
+                sim.save(update_fields=update_fields)
                 updated_sims.append({
                     'sim_uuid': sim.sim_uuid,
                     'slot': sim.slot,

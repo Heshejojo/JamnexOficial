@@ -94,6 +94,24 @@ class ApiService {
     }
   }
 
+  /// Consulta la ficha privada del equipo y renueva su credencial una sola vez si hace falta.
+  Future<Map<String, dynamic>> getDeviceInfo({
+    required Map<String, dynamic> registrationPayload,
+  }) async {
+    var token = _deviceToken;
+    if (token == null || token.isEmpty) {
+      token = await registerDevice(registrationPayload);
+    }
+
+    try {
+      return await _get('/device/info/', deviceToken: token);
+    } on ApiException catch (error) {
+      if (error.statusCode != 401 && error.statusCode != 403) rethrow;
+      final refreshedToken = await registerDevice(registrationPayload);
+      return _get('/device/info/', deviceToken: refreshedToken);
+    }
+  }
+
   /// Envía un reporte opcional: solo ignora 404 para que backend antiguo sea compatible.
   Future<void> postDeviceJsonIfAvailable(
     String endpoint,
@@ -168,6 +186,44 @@ class ApiService {
       statusCode: statusCode,
       message: responseBody,
     );
+  }
+
+  Future<Map<String, dynamic>> _get(
+    String endpoint, {
+    required String deviceToken,
+  }) async {
+    late final int statusCode;
+    late final String responseBody;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final response = await _apiChannel.invokeMapMethod<String, dynamic>(
+        'getJson',
+        {
+          'baseUrl': baseUrl,
+          'endpoint': endpoint,
+          'token': deviceToken,
+        },
+      );
+      if (response == null || response['statusCode'] is! int) {
+        throw const ApiException(
+          statusCode: 502,
+          message: 'Respuesta inválida del cliente de red Android.',
+        );
+      }
+      statusCode = response['statusCode'] as int;
+      responseBody = response['body'] as String? ?? '';
+    } else {
+      final response = await http.get(
+        Uri.parse('$baseUrl$endpoint'),
+        headers: {'Authorization': 'Device $deviceToken'},
+      ).timeout(const Duration(seconds: 60));
+      statusCode = response.statusCode;
+      responseBody = response.body;
+    }
+
+    if (statusCode >= 200 && statusCode < 300) {
+      return jsonDecode(responseBody) as Map<String, dynamic>;
+    }
+    throw ApiException(statusCode: statusCode, message: responseBody);
   }
 }
 

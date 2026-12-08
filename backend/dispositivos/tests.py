@@ -7,12 +7,63 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from areas.models import Area
 from consumos.models import Consumo
 from dispositivos.models import Dispositivo
 from dispositivos.serializers import DispositivoSerializer
 from redes.models import RegistroRed
 from redes.serializers import RegistroRedSerializer
 from sims.models import Sim, SimTransferConflict, normalize_iccid
+
+
+class DeviceInfoApiTest(TestCase):
+    """Limita la ficha técnica a los datos del dispositivo autenticado."""
+
+    def setUp(self):
+        self.client = APIClient()
+        registration = self.client.post(
+            '/api/device/register/',
+            {'device_uuid': 'device-info-test', 'serial': 'SERIAL-INFO', 'imei_1': 'IMEI-INFO'},
+            format='json',
+        )
+        self.device = Dispositivo.objects.get(pk=registration.data['device_id'])
+        self.headers = {
+            'HTTP_AUTHORIZATION': f"Device {registration.data['token']}",
+        }
+
+    def test_device_info_returns_its_department_and_active_sims(self):
+        department = Area.objects.create(nombre='CCC')
+        self.device.area = department
+        self.device.save(update_fields=['area'])
+        Sim.objects.create(
+            dispositivo=self.device,
+            sim_uuid='device-info-sim',
+            iccid='89520203204303796467',
+            numero_telefonico='5551234567',
+            slot=0,
+            activo=True,
+        )
+        Sim.objects.create(
+            dispositivo=self.device,
+            sim_uuid='inactive-device-info-sim',
+            iccid='89520203204303796468',
+            slot=1,
+            activo=False,
+        )
+
+        response = self.client.get('/api/device/info/', **self.headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['serial'], 'SERIAL-INFO')
+        self.assertEqual(response.data['imei_1'], 'IMEI-INFO')
+        self.assertEqual(response.data['departamento'], 'CCC')
+        self.assertEqual(len(response.data['sims']), 1)
+        self.assertEqual(response.data['sims'][0]['iccid'], '89520203204303796467')
+
+    def test_device_info_requires_device_authentication(self):
+        response = self.client.get('/api/device/info/')
+
+        self.assertEqual(response.status_code, 401)
 
 
 class DeviceActivityTimeoutTest(TestCase):
@@ -181,6 +232,28 @@ class DeviceIdentityApiTest(TestCase):
         )
         self.sim.refresh_from_db()
         self.assertEqual(self.sim.iccid, '8952020320430379653')
+
+    def test_device_can_save_ocr_iccid_for_a_slot_without_detected_sim(self):
+        response = self.client.post(
+            '/api/device/identity/',
+            {
+                'sims': [{
+                    'sim_uuid': 'sim-ocr-device-1',
+                    'slot': 1,
+                    'iccid': '8952020320430379679',
+                }],
+            },
+            format='json',
+            **self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        ocr_sim = Sim.objects.get(
+            dispositivo=self.device,
+            slot=1,
+            iccid='8952020320430379679',
+        )
+        self.assertTrue(ocr_sim.activo)
 
     def test_device_cannot_update_another_devices_sim(self):
         other_device = Dispositivo.objects.create(device_uuid='other-identity-device')
