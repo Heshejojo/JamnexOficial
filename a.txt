@@ -1,11 +1,6 @@
-SELECT table_name, column_name, data_type
-FROM information_schema.columns
-WHERE table_schema = 'priv'
-ORDER BY table_name, ordinal_position;
+echo "deb [signed-by=/usr/share/keyrings/dbeaver.gpg.key] https://dbeaver.io/debs/dbeaver-ce /" | sudo tee /etc/apt/sources.list.d/dbeaver.list
 
+sudo apt update
+sudo apt install dbeaver-ce -y
 
-sudo -u postgres pg_dump -d NOMBRE_DE_LA_BASE \
-  --schema-only --no-owner --no-privileges --schema=priv \
-  -f "$HOME/priv-schema.sql"
-
-  
+dbeaver &
