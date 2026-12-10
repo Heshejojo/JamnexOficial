@@ -1,5 +1,0 @@
-sudo -u postgres psql -d jamnex -v ON_ERROR_STOP=1 -f bd/previsualizar_jmn_base_public.sql
-
-sudo -u postgres psql -d jamnex -v ON_ERROR_STOP=1 -f bd/importar_catalogos_geograficos.sql
-
-sudo -u postgres psql -d jamnex -c "SELECT id, nombre, subproceso_id FROM public.areas WHERE upper(nombre) IN ('CCC','COMERCIAL','MEDICION') ORDER BY nombre;"
