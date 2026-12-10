@@ -1,6 +1,8 @@
-echo "deb [signed-by=/usr/share/keyrings/dbeaver.gpg.key] https://dbeaver.io/debs/dbeaver-ce /" | sudo tee /etc/apt/sources.list.d/dbeaver.list
+SELECT table_name, column_name, data_type
+FROM information_schema.columns
+WHERE table_schema = 'jmn_priv'
+ORDER BY table_name, ordinal_position;
 
-sudo apt update
-sudo apt install dbeaver-ce -y
-
-dbeaver &
+sudo -u postgres pg_dump -d NOMBRE_DE_LA_BASE \
+  --schema-only --no-owner --no-privileges --schema=jmn_priv \
+  -f "$HOME/jmn_priv-schema.sql"
