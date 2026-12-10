@@ -14,6 +14,17 @@ que comienzan con `/device/` usan la credencial propia del dispositivo.
 | GET/POST | `/api/usuarios/` | Administra usuarios. |
 | GET/POST | `/api/roles/` | Administra roles. |
 
+`POST` y `PATCH /api/usuarios/` aceptan `perfil` (`NACIONAL`, `DIVISIONAL` o
+`AREA`) y `dir_activo`. `DIVISIONAL` requiere una división y `AREA` un
+departamento; `NACIONAL` no requiere ubicación. Las cuentas locales requieren
+contraseña, que Django almacena con su hasher seguro. La migración de usuarios
+agrega estos campos y registra los tres perfiles en `jmn_priv.perfiles`; el
+usuario de conexión PostgreSQL necesita permiso de escritura en esa tabla.
+
+`dir_activo` solo registra el tipo de cuenta y elimina la contraseña local. La
+autenticación de Directorio Activo aún requiere una integración de autenticación
+antes de que esas cuentas puedan iniciar sesión.
+
 Los permisos por módulo se asignan en `permisos`; la clave `zonas` controla
 el acceso al módulo Ubicaciones y a `/api/areas/`. El rol `ADMIN` puede
 modificar los módulos permitidos; `CONSULTA` puede consultar todos los módulos
