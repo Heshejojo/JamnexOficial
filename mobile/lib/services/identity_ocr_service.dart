@@ -17,9 +17,12 @@ class IdentityOcrResult {
 
 class IdentityOcrService {
   static final _iccidLabel = RegExp(r'\bICCID\b', caseSensitive: false);
-  static final _imeiLabel = RegExp(r'\bIMEI\b', caseSensitive: false);
+  static final _imeiLabel = RegExp(
+    r'\bIME[1I][12]\b|\bIME[1I]\b',
+    caseSensitive: false,
+  );
   static final _imeiSlotLabel = RegExp(
-    r'\bIMEI\s*([12])\b|\bSIM(?:\s*SLOT)?\s*([12])\b',
+    r'\bIME[1I]\s*([12])\b|\bSIM(?:\s*SLOT)?\s*([12])\b',
     caseSensitive: false,
   );
   static final _serialLabel = RegExp(
@@ -85,8 +88,16 @@ class IdentityOcrService {
                 .replaceAll(RegExp(r'\([^)]*\)'), '')
                 .replaceFirst(RegExp(r'^\s*[12]\b'), '');
         var digits = _digits(value);
-        if (digits.length != 15 && index + 1 < lines.length) {
-          digits = _digits(lines[index + 1]);
+        if (digits.length != 15) {
+          for (var next = index + 1;
+              next < lines.length && digits.length < 15;
+              next++) {
+            if (_hasIdentifierLabel(lines[next]) ||
+                !_isNumericLine(lines[next])) {
+              break;
+            }
+            digits += _digits(lines[next]);
+          }
         }
         if (digits.length == 15) {
           (imeiSlot == '2' ? imei2s : imei1s).add(digits);
@@ -128,6 +139,15 @@ class IdentityOcrService {
       }
     }
 
+    for (final candidate in _unlabelledImeiCandidates(lines)) {
+      if (imei1s.contains(candidate) || imei2s.contains(candidate)) continue;
+      if (imei1s.isEmpty) {
+        imei1s.add(candidate);
+      } else if (imei2s.isEmpty) {
+        imei2s.add(candidate);
+      }
+    }
+
     return IdentityOcrResult(
       serialCandidates: serials.toList(),
       imei1Candidates: imei1s.toList(),
@@ -137,6 +157,46 @@ class IdentityOcrService {
   }
 
   static String _digits(String value) => value.replaceAll(RegExp(r'\D'), '');
+
+  static bool _hasIdentifierLabel(String line) =>
+      _imeiLabel.hasMatch(line) ||
+      _iccidLabel.hasMatch(line) ||
+      _serialLabel.hasMatch(line);
+
+  static bool _isNumericLine(String line) =>
+      RegExp(r'^[\d\s.,\-()]+$').hasMatch(line) && _digits(line).isNotEmpty;
+
+  static List<String> _unlabelledImeiCandidates(List<String> lines) {
+    final candidates = <String>{};
+    for (var index = 0; index < lines.length; index++) {
+      if (!_isNumericLine(lines[index])) continue;
+      var digits = _digits(lines[index]);
+      for (var next = index + 1;
+          digits.length < 15 &&
+              next < lines.length &&
+              _isNumericLine(lines[next]);
+          next++) {
+        digits += _digits(lines[next]);
+      }
+      if (digits.length == 15 && _hasValidImeiChecksum(digits)) {
+        candidates.add(digits);
+      }
+    }
+    return candidates.toList();
+  }
+
+  static bool _hasValidImeiChecksum(String imei) {
+    var sum = 0;
+    for (var index = 0; index < imei.length; index++) {
+      var digit = int.parse(imei[imei.length - index - 1]);
+      if (index.isOdd) {
+        digit *= 2;
+        if (digit > 9) digit -= 9;
+      }
+      sum += digit;
+    }
+    return sum % 10 == 0;
+  }
 
   static String _serialValue(String value) {
     final cleaned = value

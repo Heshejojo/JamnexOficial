@@ -489,6 +489,18 @@ class LocationAccessApiTest(TestCase):
             format='json',
         )
         self.assertEqual(role_change.status_code, 400)
+        profile_change = self.client.patch(
+            f'/api/usuarios/{target.pk}/',
+            {'perfil': Usuario.Perfil.NACIONAL},
+            format='json',
+        )
+        self.assertEqual(profile_change.status_code, 400)
+        auth_change = self.client.patch(
+            f'/api/usuarios/{target.pk}/',
+            {'dir_activo': True},
+            format='json',
+        )
+        self.assertEqual(auth_change.status_code, 400)
 
     def test_unassigned_user_gets_no_location_or_operational_records(self):
         unassigned = Usuario.objects.create_user(
@@ -666,3 +678,120 @@ class LocationAccessApiTest(TestCase):
     def test_non_admin_cannot_fetch_location_assignment_options(self):
         response = self.client.get('/api/usuarios/location-options/')
         self.assertEqual(response.status_code, 403)
+
+    def test_national_profile_sees_all_locations_and_operational_records(self):
+        national_user = Usuario.objects.create_user(
+            username='national-reader',
+            email='national-reader@example.com',
+            password='test-password',
+            rol=Rol.objects.get(nombre='CONSULTA'),
+            perfil=Usuario.Perfil.NACIONAL,
+        )
+        self.client.force_authenticate(user=national_user)
+
+        self.assertEqual(
+            {item['id'] for item in self.client.get('/api/procesos/').data},
+            {self.division.pk, self.other_division.pk},
+        )
+        self.assertEqual(
+            {item['id'] for item in self.client.get('/api/dispositivos/').data},
+            {self.device.pk, self.other_device.pk},
+        )
+
+    def test_divisional_profile_sees_only_its_descendant_locations(self):
+        self.user.perfil = Usuario.Perfil.DIVISIONAL
+        self.user.save(update_fields=['perfil'])
+
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/subprocesos/').data],
+            [self.zone.pk],
+        )
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/areas/').data],
+            [self.department.pk],
+        )
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/dispositivos/').data],
+            [self.device.pk],
+        )
+
+    def test_area_profile_sees_one_department_and_its_ancestors(self):
+        area_user = Usuario.objects.create_user(
+            username='area-reader',
+            email='area-reader@example.com',
+            password='test-password',
+            rol=Rol.objects.get(nombre='ADMIN'),
+            perfil=Usuario.Perfil.AREA,
+        )
+        area_user.departamentos_acceso.add(self.department)
+        self.client.force_authenticate(user=area_user)
+
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/procesos/').data],
+            [self.division.pk],
+        )
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/subprocesos/').data],
+            [self.zone.pk],
+        )
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/areas/').data],
+            [self.department.pk],
+        )
+        self.assertEqual(
+            [item['id'] for item in self.client.get('/api/dispositivos/').data],
+            [self.device.pk],
+        )
+
+    def test_admin_can_create_local_and_directory_users_safely(self):
+        admin = Usuario.objects.create_superuser(
+            username='profile-admin',
+            email='profile-admin@example.com',
+            password='test-password',
+        )
+        self.client.force_authenticate(user=admin)
+        consulta_role_id = Rol.objects.get(nombre='CONSULTA').pk
+
+        local_response = self.client.post('/api/usuarios/', {
+            'username': 'local-profile-user',
+            'first_name': 'Local',
+            'last_name': 'User',
+            'email': 'local-profile@example.com',
+            'password': 'Secure-Access-719!',
+            'dir_activo': False,
+            'perfil': 'AREA',
+            'rol_id': consulta_role_id,
+            'departamentos_acceso': [self.department.pk],
+            'permisos': {},
+        }, format='json')
+        self.assertEqual(local_response.status_code, 201, local_response.data)
+        local_user = Usuario.objects.get(username='local-profile-user')
+        self.assertTrue(local_user.check_password('Secure-Access-719!'))
+        self.assertEqual(local_user.perfil, Usuario.Perfil.AREA)
+        self.assertNotIn('password', local_response.data)
+
+        directory_response = self.client.post('/api/usuarios/', {
+            'username': 'directory-profile-user',
+            'first_name': 'Directory',
+            'last_name': 'User',
+            'email': 'directory-profile@example.com',
+            'dir_activo': True,
+            'perfil': 'NACIONAL',
+            'rol_id': consulta_role_id,
+            'permisos': {},
+        }, format='json')
+        self.assertEqual(directory_response.status_code, 201, directory_response.data)
+        directory_user = Usuario.objects.get(username='directory-profile-user')
+        self.assertFalse(directory_user.has_usable_password())
+        self.assertTrue(directory_user.dir_activo)
+
+        missing_password = self.client.post('/api/usuarios/', {
+            'username': 'local-without-password',
+            'email': 'local-without-password@example.com',
+            'dir_activo': False,
+            'perfil': 'NACIONAL',
+            'rol_id': consulta_role_id,
+            'permisos': {},
+        }, format='json')
+        self.assertEqual(missing_password.status_code, 400)
+        self.assertIn('password', missing_password.data)

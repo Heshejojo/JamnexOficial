@@ -4,7 +4,7 @@
     <header class="page-header">
       <div>
         <p class="eyebrow">Organización territorial</p>
-        <h2>Consultas</h2>
+        <h2>Inventario</h2>
         <p class="page-caption">Administra divisiones, zonas y departamentos para organizar tus terminales.</p>
       </div>
       <div class="topbar-actions">

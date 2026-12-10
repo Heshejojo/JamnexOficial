@@ -37,4 +37,19 @@ void main() {
     expect(result.imei1Candidates, ['123456789012345']);
     expect(result.iccidCandidates, ['8952020320430379646']);
   });
+
+  test('reads compact IMEI labels and IMEIs split across OCR lines', () {
+    final result = IdentityOcrService.parseText(
+      'IMEI1\n49015420\n3237518\nIMEI2: 356938035643809',
+    );
+
+    expect(result.imei1Candidates, ['490154203237518']);
+    expect(result.imei2Candidates, ['356938035643809']);
+  });
+
+  test('detects an unlabelled IMEI by its checksum', () {
+    final result = IdentityOcrService.parseText('490154203237518');
+
+    expect(result.imei1Candidates, ['490154203237518']);
+  });
 }

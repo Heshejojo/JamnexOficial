@@ -1,0 +1,11 @@
+SELECT table_name, column_name, data_type
+FROM information_schema.columns
+WHERE table_schema = 'priv'
+ORDER BY table_name, ordinal_position;
+
+
+sudo -u postgres pg_dump -d NOMBRE_DE_LA_BASE \
+  --schema-only --no-owner --no-privileges --schema=priv \
+  -f "$HOME/priv-schema.sql"
+
+  

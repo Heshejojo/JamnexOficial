@@ -1,6 +1,8 @@
 """Serializadores para autenticación, cuentas, roles y administración."""
 
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -84,7 +86,8 @@ class UsuarioSerializer(LocationAccessRepresentationMixin, serializers.ModelSeri
         model = Usuario
         fields = [
             'id', 'username', 'first_name', 'last_name', 'email', 'rol',
-            'activo', 'permisos', 'is_superuser', 'tipos_acceso_ubicacion',
+            'perfil', 'dir_activo', 'activo', 'permisos', 'is_superuser',
+            'tipos_acceso_ubicacion',
             'divisiones_acceso', 'zonas_acceso', 'departamentos_acceso',
             'tipo_acceso_ubicacion', 'division_acceso', 'zona_acceso',
             'departamento_acceso', 'ultimo_login', 'created_at', 'updated_at',
@@ -123,7 +126,7 @@ class UsuarioAdminSerializer(LocationAccessRepresentationMixin, serializers.Mode
         model = Usuario
         fields = [
             'id', 'username', 'first_name', 'last_name', 'email', 'password',
-            'rol', 'rol_id', 'activo', 'is_staff', 'permisos',
+            'rol', 'rol_id', 'perfil', 'dir_activo', 'activo', 'is_staff', 'permisos',
             'tipos_acceso_ubicacion', 'divisiones_acceso', 'zonas_acceso',
             'departamentos_acceso', 'tipo_acceso_ubicacion',
             'division_acceso', 'zona_acceso', 'departamento_acceso',
@@ -159,6 +162,71 @@ class UsuarioAdminSerializer(LocationAccessRepresentationMixin, serializers.Mode
                 list(instance.departamentos_acceso.all()) if instance else [],
             ),
         }
+        profile = attrs.get(
+            'perfil',
+            instance.perfil if instance else Usuario.Perfil.PERSONALIZADO,
+        )
+        request = self.context.get('request')
+        current_profile = instance.perfil if instance else Usuario.Perfil.PERSONALIZADO
+        if request and not is_location_admin(request.user) and profile != current_profile:
+            raise serializers.ValidationError({
+                'perfil': 'Solo un administrador puede modificar el perfil geográfico.'
+            })
+        if profile == Usuario.Perfil.NACIONAL and any(assignments.values()):
+            raise serializers.ValidationError({
+                'perfil': 'El perfil Nacional no lleva una ubicación asignada.'
+            })
+        if profile == Usuario.Perfil.DIVISIONAL and (
+            len(assignments['divisiones_acceso']) != 1
+            or assignments['zonas_acceso']
+            or assignments['departamentos_acceso']
+        ):
+            raise serializers.ValidationError({
+                'perfil': 'El perfil Divisional requiere exactamente una división.'
+            })
+        if profile == Usuario.Perfil.AREA and (
+            len(assignments['departamentos_acceso']) != 1
+            or assignments['divisiones_acceso']
+            or assignments['zonas_acceso']
+        ):
+            raise serializers.ValidationError({
+                'perfil': 'El perfil Área requiere exactamente un departamento.'
+            })
+
+        dir_activo = attrs.get(
+            'dir_activo',
+            instance.dir_activo if instance else False,
+        )
+        current_dir_activo = instance.dir_activo if instance else False
+        if (
+            request
+            and not is_location_admin(request.user)
+            and dir_activo != current_dir_activo
+        ):
+            raise serializers.ValidationError({
+                'dir_activo': 'Solo un administrador puede cambiar el tipo de autenticación.'
+            })
+        password = attrs.get('password')
+        if dir_activo and password:
+            raise serializers.ValidationError({
+                'password': 'Las cuentas de Directorio Activo no llevan contraseña local.'
+            })
+        if not dir_activo and (instance is None or instance.dir_activo) and not password:
+            raise serializers.ValidationError({
+                'password': 'La contraseña es obligatoria para una cuenta local.'
+            })
+        if password:
+            try:
+                password_user = instance or Usuario(
+                    username=attrs.get('username', ''),
+                    email=attrs.get('email', ''),
+                    first_name=attrs.get('first_name', ''),
+                    last_name=attrs.get('last_name', ''),
+                )
+                validate_password(password, user=password_user)
+            except DjangoValidationError as error:
+                raise serializers.ValidationError({'password': error.messages}) from error
+
         if any(not location.activo for location in assignments['divisiones_acceso']):
             raise serializers.ValidationError({
                 'divisiones_acceso': 'Todas las divisiones asignadas deben estar activas.'
@@ -259,10 +327,10 @@ class UsuarioAdminSerializer(LocationAccessRepresentationMixin, serializers.Mode
         if role.nombre.upper() == 'CONSULTA':
             validated_data['permisos'] = {key: True for key in MODULE_PERMISSION_KEYS}
         user = Usuario(**validated_data, rol=role)
-        if password:
-            user.set_password(password)
-        else:
+        if user.dir_activo:
             user.set_unusable_password()
+        elif password:
+            user.set_password(password)
         user.save()
         for field, locations in assignments.items():
             getattr(user, field).set(locations)
@@ -286,7 +354,9 @@ class UsuarioAdminSerializer(LocationAccessRepresentationMixin, serializers.Mode
         for key, value in validated_data.items():
             setattr(instance, key, value)
         instance.rol = role
-        if password:
+        if instance.dir_activo:
+            instance.set_unusable_password()
+        elif password:
             instance.set_password(password)
         instance.save()
         for field, locations in assignments.items():

@@ -7,6 +7,7 @@ from areas.serializers import AreaSerializer
 from usuarios.location_access import (
     LocationScopedSerializerMixin,
     allowed_area_ids,
+    has_scoped_location_profile,
     is_location_admin,
 )
 from .models import Trabajador
@@ -33,10 +34,13 @@ class TrabajadorSerializer(LocationScopedSerializerMixin, serializers.ModelSeria
     def get_fields(self):
         fields = super().get_fields()
         request = self.context.get('request')
-        if request and not is_location_admin(request.user):
-            fields['area_id'].queryset = Area.objects.filter(
-                pk__in=allowed_area_ids(request.user)
-            )
+        if request and (
+            not is_location_admin(request.user)
+            or has_scoped_location_profile(request.user)
+        ):
+            area_ids = allowed_area_ids(request.user)
+            if area_ids is not None:
+                fields['area_id'].queryset = Area.objects.filter(pk__in=area_ids)
         return fields
 
     def validate(self, attrs):

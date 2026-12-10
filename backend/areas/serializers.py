@@ -9,6 +9,7 @@ from usuarios.location_access import (
     LocationScopedSerializerMixin,
     allowed_area_ids,
     get_location_assignments,
+    has_scoped_location_profile,
     is_location_admin,
 )
 
@@ -35,7 +36,10 @@ class SubprocesoSerializer(LocationScopedSerializerMixin, serializers.ModelSeria
     def to_representation(self, instance):
         data = super().to_representation(instance)
         request = self.context.get('request')
-        if request and not is_location_admin(request.user):
+        if request and (
+            not is_location_admin(request.user)
+            or has_scoped_location_profile(request.user)
+        ):
             data['proceso_id'] = None
             data['proceso_nombre'] = None
         return data
@@ -135,13 +139,15 @@ class DispositivoZonaSerializer(LocationScopedSerializerMixin, serializers.Model
         fields = super().get_fields()
         request = self.context.get('request')
         if request and not is_location_admin(request.user):
-            fields['area_id'].queryset = Area.objects.filter(
-                pk__in=allowed_area_ids(request.user),
-                activo=True,
-            ).filter(
-                Q(subproceso__isnull=True)
-                | Q(subproceso__activo=True, subproceso__proceso__activo=True)
-            )
+            area_ids = allowed_area_ids(request.user)
+            if area_ids is not None:
+                fields['area_id'].queryset = Area.objects.filter(
+                    pk__in=area_ids,
+                    activo=True,
+                ).filter(
+                    Q(subproceso__isnull=True)
+                    | Q(subproceso__activo=True, subproceso__proceso__activo=True)
+                )
         return fields
 
     def to_representation(self, instance):

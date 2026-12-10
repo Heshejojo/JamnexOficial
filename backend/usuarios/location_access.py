@@ -2,7 +2,7 @@
 
 from django.db.models import Q
 
-from areas.models import Area
+from areas.models import Area, Proceso, Subproceso
 
 
 def is_location_admin(user):
@@ -12,13 +12,83 @@ def is_location_admin(user):
     return bool(getattr(user, 'is_superuser', False) or role_name == 'ADMIN')
 
 
+def has_scoped_location_profile(user):
+    return (
+        not getattr(user, 'is_superuser', False)
+        and getattr(user, 'perfil', '') in {'DIVISIONAL', 'AREA'}
+    )
+
+
 def get_location_assignments(user):
-    if not getattr(user, 'is_authenticated', False) or is_location_admin(user):
+    if not getattr(user, 'is_authenticated', False):
         return {}
     cache_name = '_location_assignments_cache'
     cached = getattr(user, cache_name, None)
     if cached is not None:
         return cached
+    profile = getattr(user, 'perfil', '')
+    if profile == 'NACIONAL':
+        assignments = {
+            'division': list(Proceso.objects.filter(activo=True)),
+            'zona': list(Subproceso.objects.filter(activo=True, proceso__activo=True)),
+            'departamento': list(
+                Area.objects.filter(activo=True).filter(
+                    Q(subproceso__isnull=True)
+                    | Q(subproceso__activo=True, subproceso__proceso__activo=True)
+                )
+            ),
+        }
+        setattr(user, cache_name, assignments)
+        return assignments
+
+    if profile == 'DIVISIONAL':
+        divisions = list(user.divisiones_acceso.filter(activo=True))
+        division_ids = [location.pk for location in divisions]
+        zones = list(Subproceso.objects.filter(
+            activo=True,
+            proceso__activo=True,
+            proceso_id__in=division_ids,
+        ))
+        departments = list(Area.objects.filter(
+            activo=True,
+            subproceso__activo=True,
+            subproceso__proceso__activo=True,
+            subproceso__proceso_id__in=division_ids,
+        ))
+        assignments = {
+            'division': divisions,
+            'zona': zones,
+            'departamento': departments,
+        }
+        setattr(user, cache_name, assignments)
+        return assignments
+
+    if profile == 'AREA':
+        departments = list(
+            user.departamentos_acceso.filter(activo=True).filter(
+                Q(subproceso__isnull=True)
+                | Q(subproceso__activo=True, subproceso__proceso__activo=True)
+            )
+        )
+        zone_ids = [location.subproceso_id for location in departments if location.subproceso_id]
+        zones = list(Subproceso.objects.filter(
+            pk__in=zone_ids,
+            activo=True,
+            proceso__activo=True,
+        ))
+        division_ids = [location.proceso_id for location in zones]
+        divisions = list(Proceso.objects.filter(pk__in=division_ids, activo=True))
+        assignments = {
+            'division': divisions,
+            'zona': zones,
+            'departamento': departments,
+        }
+        setattr(user, cache_name, assignments)
+        return assignments
+
+    if is_location_admin(user):
+        return {}
+
     assignments = {
         'division': list(user.divisiones_acceso.filter(activo=True)),
         'zona': list(user.zonas_acceso.filter(activo=True, proceso__activo=True)),
@@ -34,7 +104,11 @@ def get_location_assignments(user):
 
 
 def allowed_area_ids(user):
-    if is_location_admin(user):
+    if getattr(user, 'is_superuser', False) or (
+        is_location_admin(user) and not has_scoped_location_profile(user)
+    ):
+        return None
+    if getattr(user, 'perfil', '') == 'NACIONAL':
         return None
 
     assignments = get_location_assignments(user)
@@ -80,32 +154,53 @@ class LocationScopedSerializerMixin:
     def get_fields(self):
         fields = super().get_fields()
         request = self.context.get('request')
-        if request and not is_location_admin(request.user):
+        if request and (
+            not is_location_admin(request.user)
+            or has_scoped_location_profile(request.user)
+        ):
             area_ids = allowed_area_ids(request.user)
-            from dispositivos.models import Dispositivo
-            from sims.models import Sim
-            from trabajadores.models import Trabajador
+            if area_ids is not None:
+                from dispositivos.models import Dispositivo
+                from sims.models import Sim
+                from trabajadores.models import Trabajador
 
-            related_querysets = {
-                'area': Area.objects.filter(pk__in=area_ids),
-                'area_id': Area.objects.filter(pk__in=area_ids),
-                'dispositivo': filter_by_area(Dispositivo.objects.all(), request.user),
-                'sim': filter_by_area(Sim.objects.all(), request.user, 'dispositivo__area_id'),
-                'trabajador': Trabajador.objects.filter(area_id__in=area_ids),
-            }
-            for name, queryset in related_querysets.items():
-                field = fields.get(name)
-                if field is not None and hasattr(field, 'queryset'):
-                    field.queryset = queryset
+                related_querysets = {
+                    'proceso_id': Proceso.objects.filter(
+                        pk__in=[
+                            location.pk
+                            for location in get_location_assignments(request.user)['division']
+                        ]
+                    ),
+                    'subproceso_id': Subproceso.objects.filter(
+                        pk__in=[
+                            location.pk
+                            for location in get_location_assignments(request.user)['zona']
+                        ]
+                    ),
+                    'area': Area.objects.filter(pk__in=area_ids),
+                    'area_id': Area.objects.filter(pk__in=area_ids),
+                    'dispositivo': filter_by_area(Dispositivo.objects.all(), request.user),
+                    'sim': filter_by_area(Sim.objects.all(), request.user, 'dispositivo__area_id'),
+                    'trabajador': Trabajador.objects.filter(area_id__in=area_ids),
+                }
+                for name, queryset in related_querysets.items():
+                    field = fields.get(name)
+                    if field is not None and hasattr(field, 'queryset'):
+                        field.queryset = queryset
         return fields
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
         request = self.context.get('request')
-        if not request or is_location_admin(request.user):
+        if not request or (
+            is_location_admin(request.user)
+            and not has_scoped_location_profile(request.user)
+        ):
             return data
 
         area_ids = allowed_area_ids(request.user)
+        if area_ids is None:
+            return data
         for name in ('dispositivo', 'sim', 'trabajador'):
             if name not in data:
                 continue
@@ -122,7 +217,7 @@ class LocationScopedSerializerMixin:
 
 
 def filter_location_catalog(queryset, user, access_type):
-    if is_location_admin(user):
+    if is_location_admin(user) and not has_scoped_location_profile(user):
         return queryset
     locations = get_location_assignments(user).get(access_type, [])
     return queryset.filter(pk__in=[location.pk for location in locations])

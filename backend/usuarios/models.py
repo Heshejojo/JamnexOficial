@@ -25,7 +25,19 @@ class Rol(models.Model):
 
 
 class Usuario(AbstractUser):
+    class Perfil(models.TextChoices):
+        NACIONAL = 'NACIONAL', 'Nacional'
+        DIVISIONAL = 'DIVISIONAL', 'Divisional'
+        AREA = 'AREA', 'Área'
+        PERSONALIZADO = 'PERSONALIZADO', 'Personalizado'
+
     rol = models.ForeignKey('Rol', on_delete=models.SET_NULL, null=True, blank=True, related_name='usuarios')
+    perfil = models.CharField(
+        max_length=20,
+        choices=Perfil.choices,
+        default=Perfil.PERSONALIZADO,
+    )
+    dir_activo = models.BooleanField(default=False)
     activo = models.BooleanField(default=True)
     permisos = models.JSONField(default=default_permisos)
     divisiones_acceso = models.ManyToManyField(

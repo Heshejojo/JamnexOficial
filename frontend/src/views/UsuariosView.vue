@@ -8,24 +8,81 @@
           <span class="panel-icon"><UserPlus class="ui-icon" aria-hidden="true" /></span>
           <div>
             <h3>{{ editing ? 'Editar usuario' : 'Agregar usuario' }}</h3>
-            <p class="panel-intro">Define el rol y qué módulos puede consultar cada cuenta.</p>
+            <p class="panel-intro">Define la cuenta, el rol, el perfil geográfico y sus accesos.</p>
           </div>
         </div>
         <form @submit.prevent="save">
           <input v-model="form.username" placeholder="Usuario" required />
-          <input v-model="form.email" type="email" placeholder="Correo" required />
           <div class="form-columns">
-            <input v-model="form.first_name" placeholder="Nombre" />
-            <input v-model="form.last_name" placeholder="Apellidos" />
+            <input v-model="form.first_name" placeholder="Nombre" required />
+            <input v-model="form.last_name" placeholder="Apellido" required />
           </div>
-          <input v-model="form.password" type="password" placeholder="Contraseña (opcional al editar)" />
+          <input v-model="form.email" type="email" placeholder="Correo" required />
+          <label class="directory-toggle">
+            <input v-model="form.dir_activo" type="checkbox" @change="onDirectoryAuthChange" />
+            <span>
+              <strong>Directorio Activo</strong>
+              <small>La cuenta usa autenticación externa.</small>
+            </span>
+          </label>
+          <p v-if="form.dir_activo" class="directory-warning">
+            Jamnex aún no tiene conexión de autenticación con Directorio Activo; esta cuenta no podrá iniciar sesión aquí hasta integrar ese servicio.
+          </p>
+          <label v-else class="password-field">
+            <span>Contraseña</span>
+            <input
+              v-model="form.password"
+              type="password"
+              :required="passwordRequired"
+              :placeholder="editing ? 'Dejar vacía para conservarla' : 'Contraseña'"
+              autocomplete="new-password"
+            />
+            <small>Se guarda con el hash seguro del backend; no se almacena en texto plano.</small>
+          </label>
           <label class="role-lock">
             <span>Rol asignado</span>
             <select v-model="form.rol_id" required>
               <option v-for="role in assignableRoles" :key="role.id" :value="role.id">{{ roleLabel(role.nombre) }}</option>
             </select>
           </label>
-          <fieldset v-if="canManageLocationAccess" class="location-access">
+          <label v-if="canManageLocationAccess" class="role-lock">
+            <span>Perfil geográfico</span>
+            <select v-model="form.perfil" required @change="changeProfile">
+              <option value="" disabled>Selecciona un perfil</option>
+              <option value="NACIONAL">Nacional</option>
+              <option value="DIVISIONAL">Divisional</option>
+              <option value="AREA">Área</option>
+              <option v-if="editing && form.perfil === 'PERSONALIZADO'" value="PERSONALIZADO">Personalizado (existente)</option>
+            </select>
+          </label>
+          <p v-if="canManageLocationAccess && form.perfil === 'NACIONAL'" class="location-help">
+            Acceso a todas las ubicaciones; no requiere seleccionar una.
+          </p>
+          <label v-if="canManageLocationAccess && form.perfil === 'DIVISIONAL'" class="role-lock">
+            <span>División</span>
+            <select
+              :value="form.divisiones_acceso[0] ?? ''"
+              required
+              @change="setProfileLocation('division', $event.target.value)"
+            >
+              <option value="" disabled>Selecciona una división</option>
+              <option v-for="location in divisions" :key="location.id" :value="location.id">{{ location.nombre }}</option>
+            </select>
+          </label>
+          <label v-if="canManageLocationAccess && form.perfil === 'AREA'" class="role-lock">
+            <span>Área / departamento</span>
+            <select
+              :value="form.departamentos_acceso[0] ?? ''"
+              required
+              @change="setProfileLocation('departamento', $event.target.value)"
+            >
+              <option value="" disabled>Selecciona un área</option>
+              <option v-for="location in departments" :key="location.id" :value="location.id">
+                {{ formatLocationOption('departamento', location) }}
+              </option>
+            </select>
+          </label>
+          <fieldset v-if="canManageLocationAccess && form.perfil === 'PERSONALIZADO'" class="location-access">
             <legend>Acceso geográfico</legend>
             <p class="location-help">Puedes asignar uno o varios niveles, y varias ubicaciones en cada nivel.</p>
             <div class="access-type-list">
@@ -67,10 +124,13 @@
             </label>
             <small v-if="isConsultaRole">Consulta puede ver todos los módulos, pero no modificarlos.</small>
           </div>
-          <select v-model="form.activo">
-            <option :value="true">Activo</option>
-            <option :value="false">Inactivo</option>
-          </select>
+          <label class="role-lock">
+            <span>Estado de la cuenta</span>
+            <select v-model="form.activo">
+              <option :value="true">Activo</option>
+              <option :value="false">Inactivo</option>
+            </select>
+          </label>
           <p v-if="saveError" class="save-error">{{ saveError }}</p>
           <div class="actions-row">
             <button class="primary-btn" :disabled="loading">{{ editing ? 'Actualizar' : 'Guardar usuario' }}</button>
@@ -92,8 +152,9 @@
           <div v-for="item in filtered" :key="item.id" class="item-row">
             <div class="user-avatar">{{ (item.first_name || item.username || 'U').slice(0, 1).toUpperCase() }}</div>
             <div class="user-row-info">
-              <strong>{{ item.email || item.username }}</strong>
-              <small>{{ item.first_name }} {{ item.last_name }} · {{ roleLabel(item.rol?.nombre) }}</small>
+              <strong>{{ item.username }}</strong>
+              <small>{{ item.first_name }} {{ item.last_name }} · {{ item.email }}</small>
+              <small>{{ roleLabel(item.rol?.nombre) }} · Perfil {{ profileLabel(item.perfil) }} · {{ item.dir_activo ? 'Directorio Activo' : 'Cuenta local' }}</small>
               <div class="permission-list">
                 <span v-for="permission in visiblePermissions(item)" :key="permission.key">{{ permission.label }}</span>
               </div>
@@ -133,6 +194,7 @@ const query = ref('');
 const loading = ref(false);
 const editing = ref(false);
 const editingId = ref(null);
+const originalDirActivo = ref(false);
 const loadError = ref('');
 const saveError = ref('');
 const lastSync = ref('nunca');
@@ -142,7 +204,9 @@ const form = reactive({
   first_name: '',
   last_name: '',
   password: '',
+  dir_activo: false,
   rol_id: null,
+  perfil: '',
   activo: true,
   permisos: { dashboard: true, dispositivos: true, sims: true, usuarios: true, zonas: true },
   tipos_acceso_ubicacion: [],
@@ -150,6 +214,9 @@ const form = reactive({
   zonas_acceso: [],
   departamentos_acceso: [],
 });
+const passwordRequired = computed(() =>
+  !form.dir_activo && (!editing.value || originalDirActivo.value)
+);
 const locationTypes = [
   { key: 'division', label: 'Divisiones', plural: 'Divisiones', field: 'divisiones_acceso', options: 'divisions' },
   { key: 'zona', label: 'Zonas', plural: 'Zonas', field: 'zonas_acceso', options: 'zones' },
@@ -172,7 +239,7 @@ const permissionOptions = [
   { key: 'dashboard', label: 'Dashboard' },
   { key: 'dispositivos', label: 'Dispositivos' },
   { key: 'sims', label: 'SIMs' },
-  { key: 'zonas', label: 'Consultas' },
+  { key: 'zonas', label: 'Inventario' },
   { key: 'usuarios', label: 'Usuarios' },
 ];
 const isConsultaRole = computed(() => assignableRoles.value.some(
@@ -213,6 +280,7 @@ async function load() {
     const defaultRole = assignableRoles.value.find((role) => role.nombre.toUpperCase() === 'ADMIN')
       || assignableRoles.value.find((role) => role.nombre.toUpperCase() === 'CONSULTA');
     if (!editing.value && defaultRole) form.rol_id = defaultRole.id;
+    if (!editing.value && !canManageLocationAccess.value) form.perfil = 'PERSONALIZADO';
   } catch (error) {
     console.error(error);
     items.value = [];
@@ -247,6 +315,26 @@ function toggleLocation(typeKey, locationId, selected) {
   form[type.field] = [...selectedIds].sort((left, right) => left - right);
 }
 
+function changeProfile() {
+  form.divisiones_acceso = [];
+  form.zonas_acceso = [];
+  form.departamentos_acceso = [];
+  form.tipos_acceso_ubicacion = [];
+  Object.assign(locationSearch, { division: '', zona: '', departamento: '' });
+}
+
+function setProfileLocation(type, value) {
+  const id = value === '' ? null : Number(value);
+  form.divisiones_acceso = type === 'division' && Number.isInteger(id) ? [id] : [];
+  form.zonas_acceso = [];
+  form.departamentos_acceso =
+    type === 'departamento' && Number.isInteger(id) ? [id] : [];
+}
+
+function onDirectoryAuthChange() {
+  if (form.dir_activo) form.password = '';
+}
+
 function formatLocationOption(typeKey, location) {
   if (typeKey === 'zona') return `${location.nombre} · ${location.division_nombre}`;
   if (typeKey === 'departamento') {
@@ -277,7 +365,9 @@ function reset() {
     first_name: '',
     last_name: '',
     password: '',
+    dir_activo: false,
     rol_id: roleId(canManageLocationAccess.value ? 'ADMIN' : 'CONSULTA'),
+    perfil: canManageLocationAccess.value ? '' : 'PERSONALIZADO',
     activo: true,
     permisos: { dashboard: true, dispositivos: true, sims: true, usuarios: true, zonas: true },
     tipos_acceso_ubicacion: [],
@@ -288,6 +378,7 @@ function reset() {
   Object.assign(locationSearch, { division: '', zona: '', departamento: '' });
   editing.value = false;
   editingId.value = null;
+  originalDirActivo.value = false;
   saveError.value = '';
 }
 
@@ -301,7 +392,9 @@ function edit(item) {
     first_name: item.first_name || '',
     last_name: item.last_name || '',
     password: '',
+    dir_activo: item.dir_activo === true,
     rol_id: item.rol?.id || roleId('ADMIN'),
+    perfil: item.perfil || 'PERSONALIZADO',
     activo: item.activo,
     permisos: {
       dashboard: false,
@@ -316,6 +409,7 @@ function edit(item) {
     departamentos_acceso: (item.departamentos_acceso || []).map(Number),
     tipos_acceso_ubicacion: [],
   });
+  originalDirActivo.value = item.dir_activo === true;
   form.tipos_acceso_ubicacion = locationTypes
     .filter((type) => form[type.field].length)
     .map((type) => type.key);
@@ -327,6 +421,7 @@ function visiblePermissions(item) {
 }
 
 function locationLabel(item) {
+  if (item.perfil === 'NACIONAL') return 'Acceso nacional · todas las ubicaciones';
   const groups = locationTypes
     .map((type) => {
       const options = {
@@ -357,8 +452,35 @@ function roleLabel(name) {
   return name || 'Administrador';
 }
 
+function profileLabel(profile) {
+  return ({
+    NACIONAL: 'Nacional',
+    DIVISIONAL: 'Divisional',
+    AREA: 'Área',
+    PERSONALIZADO: 'Personalizado',
+  })[profile] || 'Personalizado';
+}
+
 async function save() {
-  const incompleteType = selectedLocationTypes.value.find((type) => !form[type.field].length);
+  if (!form.dir_activo && passwordRequired.value && !form.password.trim()) {
+    saveError.value = 'La contraseña es obligatoria para una cuenta local.';
+    return;
+  }
+  if (canManageLocationAccess.value && !form.perfil) {
+    saveError.value = 'Selecciona un perfil geográfico.';
+    return;
+  }
+  if (form.perfil === 'DIVISIONAL' && form.divisiones_acceso.length !== 1) {
+    saveError.value = 'Selecciona una división para el perfil Divisional.';
+    return;
+  }
+  if (form.perfil === 'AREA' && form.departamentos_acceso.length !== 1) {
+    saveError.value = 'Selecciona un departamento para el perfil Área.';
+    return;
+  }
+  const incompleteType = form.perfil === 'PERSONALIZADO'
+    ? selectedLocationTypes.value.find((type) => !form[type.field].length)
+    : null;
   if (incompleteType) {
     saveError.value = `Selecciona al menos una ubicación para ${incompleteType.plural.toLowerCase()}.`;
     return;
@@ -376,11 +498,13 @@ async function save() {
       email: form.email,
       first_name: form.first_name,
       last_name: form.last_name,
+      dir_activo: form.dir_activo,
       activo: form.activo,
       rol_id: form.rol_id,
       permisos: { ...form.permisos },
     };
     if (canManageLocationAccess.value) {
+      payload.perfil = form.perfil;
       payload.divisiones_acceso = [...form.divisiones_acceso];
       payload.zonas_acceso = [...form.zonas_acceso];
       payload.departamentos_acceso = [...form.departamentos_acceso];
@@ -488,6 +612,13 @@ onMounted(load);
 .users-list-panel .ui-icon { width: 16px; height: 16px; }
 .user-status { display: inline-flex; align-items: center; gap: 5px; }
 .status-icon { width: 14px; height: 14px; }
+.directory-toggle { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid #DCE3EE; border-radius: 7px; background: #fff; cursor: pointer; }
+.directory-toggle input { width: auto; margin: 3px 0 0; accent-color: #1E9B48; }
+.directory-toggle span, .password-field { display: grid; gap: 5px; }
+.directory-toggle strong, .password-field span { color: #243247; font-size: .82rem; }
+.directory-toggle small, .password-field small, .directory-warning { color: #64748b; font-size: .75rem; }
+.password-field input { width: 100%; }
+.directory-warning { margin: -5px 0 0; padding: 10px; border: 1px solid #F3D28B; border-radius: 7px; background: #FFFBEB; color: #92400E; }
 
 @media (max-width: 640px) {
   .crud-page { padding: 16px 12px; }
