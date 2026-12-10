@@ -1,9 +1,6 @@
 package com.example.agente_cfe
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.usage.NetworkStatsManager
 import android.app.ActivityManager
 import android.net.ConnectivityManager
@@ -25,8 +22,6 @@ import android.telephony.SubscriptionManager
 import android.util.Log
 import org.json.JSONObject
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -43,8 +38,6 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 private const val DEVICE_INFO_ACTION = "com.example.agente_cfe.OPEN_DEVICE_INFO"
-private const val DEVICE_INFO_CHANNEL_ID = "jamnex_device_info"
-private const val DEVICE_INFO_NOTIFICATION_ID = 5101
 
 /**
  * Puente entre Flutter y las APIs Android para permisos, telemetría, SIMs,
@@ -99,21 +92,10 @@ class MainActivity : FlutterActivity() {
 		}.distinct().toTypedArray()
 	}
 
-	/** Añade el permiso de notificaciones sin hacerlo requisito para leer las SIM. */
-	private fun permissionsToRequest(): Array<String> {
-		val permissions = requiredRuntimePermissions().toMutableList()
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-			permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-		}
-		return permissions.filter {
-			ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-		}.distinct().toTypedArray()
-	}
-
 	/** Solicita permisos faltantes y devuelve si la lectura debe esperar al usuario. */
 	private fun requestRequiredPermissionsIfNeeded(manual: Boolean = false): Boolean {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
-		val missingPermissions = permissionsToRequest()
+		val missingPermissions = requiredRuntimePermissions()
 		if (missingPermissions.isNotEmpty() && manual) {
 			val preferences = getSharedPreferences("JamnexPermissions", Context.MODE_PRIVATE)
 			val requestedBefore = preferences.getBoolean("runtime_permissions_requested", false)
@@ -240,54 +222,6 @@ class MainActivity : FlutterActivity() {
 		}
 	}
 
-	/** Publica una notificación persistente sin exponer identificadores en la pantalla bloqueada. */
-	private fun showDeviceInfoNotification(): Boolean {
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-			ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-			PackageManager.PERMISSION_GRANTED
-		) {
-			return false
-		}
-		if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
-
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-			val channel = NotificationChannel(
-				DEVICE_INFO_CHANNEL_ID,
-				"Ficha del equipo",
-				NotificationManager.IMPORTANCE_LOW,
-			).apply {
-				description = "Acceso rápido a la información técnica de este dispositivo."
-				setShowBadge(false)
-			}
-			getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-		}
-
-		val openInfoIntent = Intent(this, MainActivity::class.java).apply {
-			action = DEVICE_INFO_ACTION
-			flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-		}
-		val openInfoPendingIntent = PendingIntent.getActivity(
-			this,
-			DEVICE_INFO_NOTIFICATION_ID,
-			openInfoIntent,
-			PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-		)
-		val notification = NotificationCompat.Builder(this, DEVICE_INFO_CHANNEL_ID)
-			.setSmallIcon(R.drawable.ic_stat_jamnex)
-			.setContentTitle("Jamnex · ficha del equipo")
-			.setContentText("Toca para consultar los datos técnicos")
-			.setContentIntent(openInfoPendingIntent)
-			.setCategory(NotificationCompat.CATEGORY_STATUS)
-			.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-			.setOngoing(true)
-			.setOnlyAlertOnce(true)
-			.setSilent(true)
-			.build()
-
-		NotificationManagerCompat.from(this).notify(DEVICE_INFO_NOTIFICATION_ID, notification)
-		return true
-	}
-
 	/** Registra los canales que permiten a Flutter llamar APIs y servicios nativos. */
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
@@ -384,15 +318,6 @@ class MainActivity : FlutterActivity() {
 					result.success("usage_settings")
 				} else {
 					result.success("granted")
-				}
-				return@setMethodCallHandler
-			}
-
-			if (call.method == "showDeviceInfoNotification") {
-				try {
-					result.success(showDeviceInfoNotification())
-				} catch (error: SecurityException) {
-					result.error("notification_permission_denied", error.message, null)
 				}
 				return@setMethodCallHandler
 			}

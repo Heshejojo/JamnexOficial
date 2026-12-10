@@ -137,11 +137,13 @@ class DeviceIdentitySerializer(serializers.Serializer):
     """Acepta una identidad de equipo, SIM o ambas para la actualización."""
 
     serial = serializers.CharField(max_length=255, required=False, allow_blank=False)
+    imei_1 = serializers.CharField(max_length=255, required=False, allow_blank=False)
+    imei_2 = serializers.CharField(max_length=255, required=False, allow_blank=False)
     sims = DeviceIdentitySimSerializer(many=True, required=False, allow_empty=False)
 
     def validate(self, attrs):
-        if not attrs.get('serial') and not attrs.get('sims'):
-            raise serializers.ValidationError('Indica el número de serie o al menos un ICCID.')
+        if not any(attrs.get(field) for field in ('serial', 'imei_1', 'imei_2', 'sims')):
+            raise serializers.ValidationError('Indica un identificador del equipo o una SIM.')
         return attrs
 
 

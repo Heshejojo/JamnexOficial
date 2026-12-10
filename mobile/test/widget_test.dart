@@ -18,8 +18,8 @@ void main() {
     );
 
     expect(find.byType(TextField), findsNothing);
-    expect(find.text('Elegir capturas (0/5)'), findsOneWidget);
-    expect(find.text('Leer capturas'), findsNothing);
+    expect(find.text('Seleccionar capturas · 0/4'), findsOneWidget);
+    expect(find.text('Leer capturas'), findsOneWidget);
   });
 
   // Comprueba que la pantalla raíz y su estado básico se construyen correctamente.

@@ -31,7 +31,7 @@ from auditoria.services import record_action
 
 DEVICE_MODEL_FIELDS = {
     'fabricante', 'modelo', 'version_android', 'android_sdk',
-    'imei_2', 'ram_total', 'almacenamiento_total',
+    'ram_total', 'almacenamiento_total',
 }
 
 
@@ -78,13 +78,14 @@ class DeviceRegisterView(APIView):
                 **device_defaults,
                 'serial': data.get('serial'),
                 'imei_1': data.get('imei_1'),
+                'imei_2': data.get('imei_2'),
             },
         )
         if not created:
             for field, value in device_defaults.items():
                 setattr(device, field, value)
             update_fields = [*device_defaults, 'updated_at']
-            for field in ('serial', 'imei_1'):
+            for field in ('serial', 'imei_1', 'imei_2'):
                 current_value = getattr(device, field)
                 generic_serial = field == 'serial' and (
                     not current_value
@@ -183,6 +184,14 @@ class DeviceIdentityView(APIView):
                 device.serial = data['serial'].strip()
                 device.save(update_fields=['serial', 'updated_at'])
 
+            updated_device_fields = []
+            for field in ('imei_1', 'imei_2'):
+                if field in data:
+                    setattr(device, field, data[field].strip())
+                    updated_device_fields.append(field)
+            if updated_device_fields:
+                device.save(update_fields=[*updated_device_fields, 'updated_at'])
+
             updated_sims = []
             for sim_data in data.get('sims', []):
                 sims = Sim.objects.select_for_update().filter(
@@ -252,6 +261,8 @@ class DeviceIdentityView(APIView):
 
         return Response({
             'serial': device.serial,
+            'imei_1': device.imei_1,
+            'imei_2': device.imei_2,
             'sims': updated_sims,
         })
 

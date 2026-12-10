@@ -130,6 +130,7 @@ class DeviceRegisterManualFieldsTest(TestCase):
                 'device_uuid': 'manual-device-fields-test',
                 'serial': 'SERIAL-MANUAL',
                 'imei_1': 'IMEI-MANUAL',
+                'imei_2': 'IMEI-2-MANUAL',
             },
             format='json',
         )
@@ -142,6 +143,7 @@ class DeviceRegisterManualFieldsTest(TestCase):
                 'device_uuid': device.device_uuid,
                 'serial': 'SERIAL-REPORTED',
                 'imei_1': 'IMEI-REPORTED',
+                'imei_2': 'IMEI-2-REPORTED',
                 'modelo': 'Updated model',
             },
             format='json',
@@ -150,6 +152,7 @@ class DeviceRegisterManualFieldsTest(TestCase):
         device.refresh_from_db()
         self.assertEqual(device.serial, 'SERIAL-MANUAL')
         self.assertEqual(device.imei_1, 'IMEI-MANUAL')
+        self.assertEqual(device.imei_2, 'IMEI-2-MANUAL')
         self.assertEqual(device.modelo, 'Updated model')
 
     def test_register_fills_empty_serial_and_ignores_extra_fields(self):
@@ -232,6 +235,22 @@ class DeviceIdentityApiTest(TestCase):
         )
         self.sim.refresh_from_db()
         self.assertEqual(self.sim.iccid, '8952020320430379653')
+
+    def test_device_can_update_both_imeis_from_ocr(self):
+        response = self.client.post(
+            '/api/device/identity/',
+            {
+                'imei_1': '123456789012345',
+                'imei_2': '543210987654321',
+            },
+            format='json',
+            **self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.imei_1, '123456789012345')
+        self.assertEqual(self.device.imei_2, '543210987654321')
 
     def test_device_can_save_ocr_iccid_for_a_slot_without_detected_sim(self):
         response = self.client.post(

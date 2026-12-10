@@ -60,12 +60,13 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
   bool _isLoading = false;
   bool _permissionRefreshPending = false;
   bool _deviceInfoRouteOpen = false;
-  bool? _notificationAvailable;
   String _status = 'Pendiente';
   String _lastSync = 'Nunca';
   String? _identitySyncError;
   DeviceSnapshot? _snapshot;
   String? _serialOverride;
+  String? _imei1Override;
+  String? _imei2Override;
   String? _deviceUuid;
   final Map<String, Map<String, dynamic>> _iccidOverrides = {};
 
@@ -127,7 +128,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
         );
         if (shouldOpen == true) await _openDeviceInfo();
       } on MissingPluginException catch (error) {
-        debugPrint('No se pudo leer la acción de la notificación: $error');
+        debugPrint('No se pudo leer la acción de la baldosa Jamnex: $error');
       }
     }
   }
@@ -190,24 +191,6 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
           _snapshot = snapshot;
         });
       }
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        try {
-          final notificationShown = await _simChannel.invokeMethod<bool>(
-            'showDeviceInfoNotification',
-          );
-          if (mounted) {
-            setState(() {
-              _notificationAvailable = notificationShown == true;
-            });
-          }
-        } on PlatformException catch (error) {
-          debugPrint(
-              'No se pudo mostrar la ficha en la barra de estado: $error');
-        } on MissingPluginException catch (error) {
-          debugPrint('No está disponible el canal de notificaciones: $error');
-        }
-      }
-
       // La API recibe registro, estado, red, SIMs y consumo como eventos separados.
       final devicePayload = snapshot.toBackendPayload()
         ..['device_uuid'] = deviceUuid;
@@ -269,6 +252,8 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
       }).toList();
       final identityPayload = <String, dynamic>{
         if (_serialOverride != null) 'serial': _serialOverride,
+        if (_imei1Override != null) 'imei_1': _imei1Override,
+        if (_imei2Override != null) 'imei_2': _imei2Override,
         if (identitySims.isNotEmpty) 'sims': identitySims,
       };
       // Un reporte explícito de lectura permite distinguir "sin SIM" de "sin permiso".
@@ -398,6 +383,16 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
       throw const FormatException('El número de serie local no es válido.');
     }
     _serialOverride = serial as String?;
+    final imei1 = decoded['imei_1'];
+    final imei2 = decoded['imei_2'];
+    if (imei1 != null && imei1 is! String) {
+      throw const FormatException('El IMEI 1 local no es válido.');
+    }
+    if (imei2 != null && imei2 is! String) {
+      throw const FormatException('El IMEI 2 local no es válido.');
+    }
+    _imei1Override = imei1 as String?;
+    _imei2Override = imei2 as String?;
     final storedOverrides = decoded['sims'];
     if (storedOverrides == null) return;
     if (storedOverrides is! Map) {
@@ -430,7 +425,12 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
           ? sim
           : <String, dynamic>{...sim, 'iccid': override['iccid']};
     }).toList();
-    return snapshot.copyWith(serial: _serialOverride, sims: sims);
+    return snapshot.copyWith(
+      serial: _serialOverride,
+      imei1: _imei1Override,
+      imei2: _imei2Override,
+      sims: sims,
+    );
   }
 
   /// Obtiene un identificador de SIM estable para vincular sus correcciones locales.
@@ -470,8 +470,12 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
     if (updates == null || !mounted) return;
 
     final serial = updates['serial'] as String;
+    final imei1 = updates['imei_1'] as String;
+    final imei2 = updates['imei_2'] as String;
     final sims = List<Map<String, dynamic>>.from(updates['sims'] as List);
     final updatedSerial = serial.isNotEmpty ? serial : _serialOverride;
+    final updatedImei1 = imei1.isNotEmpty ? imei1 : _imei1Override;
+    final updatedImei2 = imei2.isNotEmpty ? imei2 : _imei2Override;
     final updatedIccidOverrides =
         Map<String, Map<String, dynamic>>.from(_iccidOverrides);
     for (final sim in sims) {
@@ -486,6 +490,8 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
       'manual_device_identity',
       jsonEncode({
         if (updatedSerial != null) 'serial': updatedSerial,
+        if (updatedImei1 != null) 'imei_1': updatedImei1,
+        if (updatedImei2 != null) 'imei_2': updatedImei2,
         'sims': updatedIccidOverrides,
       }),
     );
@@ -501,6 +507,8 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
       return;
     }
     _serialOverride = updatedSerial;
+    _imei1Override = updatedImei1;
+    _imei2Override = updatedImei2;
     _iccidOverrides
       ..clear()
       ..addAll(updatedIccidOverrides);
@@ -639,36 +647,25 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
                 child: OutlinedButton.icon(
                   onPressed:
                       _snapshot == null || _isLoading ? null : _editIdentity,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Leer serie e ICCID desde capturas'),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Leer capturas'),
                 ),
               ),
               const SizedBox(height: 18),
               _MobileDataHero(snapshot: _snapshot),
-              if (_notificationAvailable == false) ...[
-                const SizedBox(height: 12),
-                const Card(
-                  color: Color(0xFFFFF7ED),
-                  child: Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text(
-                      'Activa las notificaciones de Jamnex para mantener '
-                      'la ficha del equipo en la barra superior.',
-                    ),
+              const SizedBox(height: 20),
+              _MonitoringPanel(snapshot: _snapshot),
+              if (_snapshot?.simsReadable != true) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _isLoading ? null : _requestDevicePermissions,
+                    icon: const Icon(Icons.security_rounded),
+                    label: const Text('Conceder permisos'),
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
-              _MonitoringPanel(snapshot: _snapshot),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _isLoading ? null : _requestDevicePermissions,
-                  icon: const Icon(Icons.security_rounded),
-                  label: const Text('Conceder permisos'),
-                ),
-              ),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(18),

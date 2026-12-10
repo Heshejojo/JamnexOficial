@@ -18,15 +18,19 @@ class CaptureIdentityDialog extends StatefulWidget {
 }
 
 class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
-  static const _maximumImages = 5;
+  static const _maximumImages = 4;
 
   final _picker = ImagePicker();
   final _ocr = IdentityOcrService();
   final List<XFile> _images = [];
   List<String> _serialCandidates = [];
+  List<String> _imei1Candidates = [];
+  List<String> _imei2Candidates = [];
   List<String> _iccidCandidates = [];
   final Map<String, String> _slotSelections = {};
   String _serialSelection = '';
+  String _imei1Selection = '';
+  String _imei2Selection = '';
   String? _message;
   bool _isScanning = false;
 
@@ -49,9 +53,13 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
         _images.addAll(selected.take(remaining));
         _message = null;
         _serialCandidates = [];
+        _imei1Candidates = [];
+        _imei2Candidates = [];
         _iccidCandidates = [];
         _slotSelections.clear();
         _serialSelection = '';
+        _imei1Selection = '';
+        _imei2Selection = '';
       });
     } catch (error) {
       debugPrint('No se pudieron elegir capturas para OCR: $error');
@@ -74,10 +82,16 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
       if (!mounted) return;
       setState(() {
         _serialCandidates = result.serialCandidates;
+        _imei1Candidates = result.imei1Candidates;
+        _imei2Candidates = result.imei2Candidates;
         _iccidCandidates = result.iccidCandidates;
         _serialSelection = result.serialCandidates.isEmpty
             ? ''
             : result.serialCandidates.first;
+        _imei1Selection =
+            result.imei1Candidates.isEmpty ? '' : result.imei1Candidates.first;
+        _imei2Selection =
+            result.imei2Candidates.isEmpty ? '' : result.imei2Candidates.first;
         _slotSelections
           ..clear()
           ..addEntries(
@@ -89,10 +103,12 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
                   ),
                 ),
           );
-        if (_serialCandidates.isEmpty && _iccidCandidates.isEmpty) {
+        if (_serialCandidates.isEmpty &&
+            _imei1Candidates.isEmpty &&
+            _imei2Candidates.isEmpty &&
+            _iccidCandidates.isEmpty) {
           _message =
-              'No se detectó serie ni ICCID. El código *#06# suele mostrar '
-              'el IMEI; para ICCID usa la pantalla de estado de la SIM.';
+              'No se detectaron datos. Usa *#06# para IMEI y Estado de SIM para ICCID.';
         }
       });
     } catch (error) {
@@ -129,13 +145,47 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
     }
 
     final serial = _serialSelection;
-    if (serial.isEmpty && sims.isEmpty) {
+    final imei1 = _imei1Selection;
+    final imei2 = _imei2Selection;
+    if (serial.isEmpty && imei1.isEmpty && imei2.isEmpty && sims.isEmpty) {
       setState(() {
         _message = 'Selecciona un dato reconocido antes de guardar.';
       });
       return;
     }
-    Navigator.of(context).pop({'serial': serial, 'sims': sims});
+    Navigator.of(context).pop({
+      'serial': serial,
+      'imei_1': imei1,
+      'imei_2': imei2,
+      'sims': sims,
+    });
+  }
+
+  Widget _identifierPicker({
+    required String label,
+    required List<String> candidates,
+    required String selection,
+    required ValueChanged<String?> onChanged,
+  }) {
+    if (candidates.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: DropdownButtonFormField<String>(
+        initialValue: selection,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('No cambiar')),
+          ...candidates.map(
+            (value) => DropdownMenuItem(
+              value: value,
+              child: Text(value, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ],
+        onChanged: onChanged,
+      ),
+    );
   }
 
   @override
@@ -144,22 +194,21 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
     return AlertDialog(
       scrollable: true,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      title: const Text('Leer identificadores de capturas'),
+      title: const Text('Leer capturas'),
       content: SizedBox(
         width: double.maxFinite,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Elige hasta 5 capturas. El OCR se procesa en este teléfono; '
-              'las imágenes no se suben.',
+            Text(
+              'Selecciona hasta $_maximumImages capturas.',
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 8),
             const Text(
-              'La pantalla *#06# normalmente muestra el IMEI, no el ICCID. '
-              'Para leer el ICCID, captura Estado de SIM.',
-              style: TextStyle(color: Color(0xFF64748B)),
+              '*#06# para IMEI · Estado de SIM para ICCID',
+              style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
@@ -167,8 +216,8 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
                   ? null
                   : _pickImages,
               icon: const Icon(Icons.add_photo_alternate_outlined),
-              label:
-                  Text('Elegir capturas (${_images.length}/$_maximumImages)'),
+              label: Text(
+                  'Seleccionar capturas · ${_images.length}/$_maximumImages'),
             ),
             for (var index = 0; index < _images.length; index++)
               ListTile(
@@ -187,9 +236,13 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
                       : () => setState(() {
                             _images.removeAt(index);
                             _serialCandidates = [];
+                            _imei1Candidates = [];
+                            _imei2Candidates = [];
                             _iccidCandidates = [];
                             _slotSelections.clear();
                             _serialSelection = '';
+                            _imei1Selection = '';
+                            _imei2Selection = '';
                           }),
                   icon: const Icon(Icons.close_rounded),
                 ),
@@ -211,23 +264,28 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
               ),
             if (_serialCandidates.isNotEmpty) ...[
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _serialSelection,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Número de serie'),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('No cambiar')),
-                  ..._serialCandidates.map(
-                    (value) => DropdownMenuItem(
-                      value: value,
-                      child: Text(value, overflow: TextOverflow.ellipsis),
-                    ),
-                  ),
-                ],
+              _identifierPicker(
+                label: 'Número de serie',
+                candidates: _serialCandidates,
+                selection: _serialSelection,
                 onChanged: (value) =>
                     setState(() => _serialSelection = value ?? ''),
               ),
             ],
+            _identifierPicker(
+              label: 'IMEI 1',
+              candidates: _imei1Candidates,
+              selection: _imei1Selection,
+              onChanged: (value) =>
+                  setState(() => _imei1Selection = value ?? ''),
+            ),
+            _identifierPicker(
+              label: 'IMEI 2',
+              candidates: _imei2Candidates,
+              selection: _imei2Selection,
+              onChanged: (value) =>
+                  setState(() => _imei2Selection = value ?? ''),
+            ),
             for (final iccid in _iccidCandidates)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -267,10 +325,13 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
         ),
         FilledButton(
           onPressed: _isScanning ||
-                  (_serialCandidates.isEmpty && _iccidCandidates.isEmpty)
+                  (_serialCandidates.isEmpty &&
+                      _imei1Candidates.isEmpty &&
+                      _imei2Candidates.isEmpty &&
+                      _iccidCandidates.isEmpty)
               ? null
               : _save,
-          child: const Text('Guardar datos leídos'),
+          child: const Text('Guardar'),
         ),
       ],
     );
