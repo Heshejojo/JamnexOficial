@@ -77,7 +77,7 @@
           ><Plus class="ui-icon" aria-hidden="true" />Agregar</button>
         </div>
         <div v-if="!selectedSubproceso" class="empty-state">Selecciona una zona para ver sus departamentos.</div>
-        <div v-else-if="!visibleAreas.length" class="empty-state">Todavía no hay departamentos en esta zona.</div>
+        <div v-else-if="!visibleAreas.length" class="empty-state">Todavía no hay departamentos.</div>
         <div
           v-for="area in visibleAreas"
           :key="area.id"
@@ -88,25 +88,6 @@
             <span class="catalog-copy"><strong>{{ area.nombre }}</strong><small class="catalog-status" :class="area.activo ? 'active' : 'inactive'">{{ deviceCount(area.id) }} {{ deviceCount(area.id) === 1 ? 'terminal' : 'terminales' }} · {{ area.activo ? 'Activa' : 'Inactiva' }}</small></span>
             <ChevronRight class="ui-icon chevron" aria-hidden="true" />
           </button>
-        </div>
-        <div v-if="unassignedAreas.length" class="unassigned-catalog" aria-label="Departamentos sin zona asignada">
-          <p>Departamentos sin zona asignada</p>
-          <div
-            v-for="area in unassignedAreas"
-            :key="area.id"
-            class="catalog-row"
-            :class="{ selected: selectedArea?.id === area.id, inactive: !area.activo }"
-          >
-            <button class="catalog-select" type="button" @click="selectArea(area)">
-              <span class="catalog-copy">
-                <strong>{{ area.nombre }}</strong>
-                <small class="catalog-status" :class="area.activo ? 'active' : 'inactive'">
-                  {{ deviceCount(area.id) }} {{ deviceCount(area.id) === 1 ? 'terminal' : 'terminales' }} · {{ area.activo ? 'Activa' : 'Inactiva' }}
-                </small>
-              </span>
-              <ChevronRight class="ui-icon chevron" aria-hidden="true" />
-            </button>
-          </div>
         </div>
       </article>
     </section>
@@ -316,9 +297,10 @@ const visibleSubprocesos = computed(() => selectedProcess.value
   ? subprocesos.value.filter((item) => item.proceso_id === selectedProcess.value.id)
   : []);
 const visibleAreas = computed(() => selectedSubproceso.value
-  ? areas.value.filter((item) => item.subproceso_id === selectedSubproceso.value.id)
+  ? areas.value.filter((item) =>
+    item.subproceso_id === selectedSubproceso.value.id || item.subproceso_id === null
+  )
   : []);
-const unassignedAreas = computed(() => areas.value.filter((item) => item.subproceso_id === null));
 const currentDevices = computed(() => selectedArea.value
   ? devices.value.filter((item) => item.area_id === selectedArea.value.id)
   : []);
@@ -363,12 +345,14 @@ async function loadData() {
     selectedSubproceso.value = subprocesos.value.find((item) =>
       item.id === selectedIds.division && item.proceso_id === selectedProcess.value?.id
     ) || null;
-    selectedArea.value = areas.value.find((item) =>
-      item.id === selectedIds.zone && (
-        item.subproceso_id === selectedSubproceso.value?.id
-        || item.subproceso_id === null
-      )
-    ) || null;
+    selectedArea.value = selectedSubproceso.value
+      ? areas.value.find((item) =>
+        item.id === selectedIds.zone && (
+          item.subproceso_id === selectedSubproceso.value.id
+          || item.subproceso_id === null
+        )
+      ) || null
+      : null;
     lastSync.value = new Date().toLocaleTimeString('es-MX', {
       hour: '2-digit',
       minute: '2-digit',
