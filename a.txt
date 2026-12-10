@@ -6,3 +6,52 @@ ORDER BY table_name, ordinal_position;
 sudo -u postgres pg_dump -d NOMBRE_DE_LA_BASE \
   --schema-only --no-owner --no-privileges --schema=jmn_priv \
   -f "$HOME/jmn_priv-schema.sql"
+
+
+
+table_name     |    column_name    |     data_type     
+-------------------+-------------------+-------------------
+ menu_sistema      | ms_id             | bigint
+ menu_sistema      | ms_opcion         | character varying
+ menu_sistema      | ms_icono          | character varying
+ menu_sistema      | ms_to             | character varying
+ menu_sistema      | ms_visible        | integer
+ menu_sistema      | ms_orden          | integer
+ menu_sistema      | ms_id_padre       | bigint
+ perfiles          | perf_id           | bigint
+ perfiles          | perf_clave        | character varying
+ perfiles          | perf_nombre       | character varying
+ perfiles          | perf_abreviatura  | character varying
+ perfiles          | perf_orden        | integer
+ perfiles          | perf_descripcion  | character varying
+ perfiles          | perf_nivel        | integer
+ perfiles_menu     | pm_id             | bigint
+ perfiles_menu     | ms_id             | bigint
+ perfiles_menu     | perf_id           | bigint
+ perfiles_menu     | pm_inserta        | integer
+ perfiles_menu     | pm_actualiza      | integer
+ perfiles_menu     | pm_elimina        | integer
+ perfiles_menu     | pm_consulta       | integer
+ usuarios          | usu_id            | bigint
+ usuarios          | usu_usuario       | character varying
+ usuarios          | usu_password      | character varying
+ usuarios          | usu_nombre        | character varying
+ usuarios          | usu_dir_activo    | integer
+ usuarios          | area_id           | bigint
+ usuarios          | usu_nivel         | integer
+ usuarios          | usu_correo        | character varying
+ usuarios          | usu_password_hash | text
+ usuarios          | usu_responsiva    | integer
+ usuarios          | usu_externo       | integer
+ usuarios_perfiles | up_id             | bigint
+ usuarios_perfiles | usu_id            | bigint
+ usuarios_perfiles | perf_id           | bigint
+(35 filas)
+
+
+
+
+
+
+
+
