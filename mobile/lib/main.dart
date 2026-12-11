@@ -191,6 +191,7 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
           _snapshot = snapshot;
         });
       }
+      await _updateDeviceInfoWidget(snapshot);
       // La API recibe registro, estado, red, SIMs y consumo como eventos separados.
       final devicePayload = snapshot.toBackendPayload()
         ..['device_uuid'] = deviceUuid;
@@ -363,6 +364,30 @@ class _DeviceAgentHomeState extends State<DeviceAgentHome>
           _isLoading = false;
         });
       }
+    }
+  }
+
+  Future<void> _updateDeviceInfoWidget(DeviceSnapshot snapshot) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final iccids = <String>{
+      ...snapshot.sims
+          .map((sim) => sim['iccid']?.toString().trim() ?? '')
+          .where((iccid) => iccid.isNotEmpty),
+      ..._iccidOverrides.values
+          .map((sim) => sim['iccid']?.toString().trim() ?? '')
+          .where((iccid) => iccid.isNotEmpty),
+    }.toList();
+    try {
+      await _simChannel.invokeMethod<void>('updateDeviceInfoWidget', {
+        'serial': snapshot.serial,
+        'imei1': snapshot.imei1,
+        'imei2': snapshot.imei2,
+        'iccids': iccids,
+      });
+    } on MissingPluginException catch (error) {
+      debugPrint('No se pudo actualizar el widget Jamnex: $error');
+    } on PlatformException catch (error) {
+      debugPrint('El widget Jamnex no se pudo actualizar: ${error.message}');
     }
   }
 

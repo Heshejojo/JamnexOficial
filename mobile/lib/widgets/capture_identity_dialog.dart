@@ -286,6 +286,15 @@ class _CaptureIdentityDialogState extends State<CaptureIdentityDialog> {
               onChanged: (value) =>
                   setState(() => _imei2Selection = value ?? ''),
             ),
+            if (_images.isNotEmpty &&
+                _imei1Candidates.isEmpty &&
+                _imei2Candidates.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'No se detectó el IMEI. Asegúrate de que la captura muestre la etiqueta y los 15 dígitos completos.',
+                ),
+              ),
             for (final iccid in _iccidCandidates)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

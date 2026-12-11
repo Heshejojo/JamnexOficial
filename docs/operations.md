@@ -41,6 +41,16 @@ La URL del backend debe ser accesible desde el teléfono. `localhost` apunta al
 teléfono, no a la computadora. En una red local se usa la IP de la
 computadora; en el emulador Android normalmente se usa `10.0.2.2`.
 
+### Widget de identidad en Android administrado
+
+La app registra el proveedor `com.example.agente_cfe.DeviceInfoWidgetProvider`
+para mostrar serie, IMEI e ICCID en la pantalla de inicio. En una terminal
+enrolada, el administrador debe permitir y colocar este widget desde el layout
+del launcher administrado. Para impedir que se quite, el MDM debe bloquear la
+edición del layout; ese bloqueo también puede impedir que el usuario lo mueva.
+Android no permite que la app haga un widget irremovible por sí sola. Abre
+Jamnex una vez tras instalar la APK para cargar los datos iniciales.
+
 ## 2. Variables de entorno
 
 ### Backend

@@ -2,7 +2,7 @@ name: agente_cfe
 description: Aplicación móvil Jamnex.
 publish_to: 'none'
 # Versión visible y número de compilación Android; ambos valores se incrementan al publicar.
-version: 1.1.17+21
+version: 1.1.20+24
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

@@ -22,7 +22,7 @@ class IdentityOcrService {
     caseSensitive: false,
   );
   static final _imeiSlotLabel = RegExp(
-    r'\bIME[1I]\s*([12])\b|\bSIM(?:\s*SLOT)?\s*([12])\b',
+    r'\bIME[1I]\s*([12])\b|\bSIM(?:\s*SLOT)?\s*([12])\b|\bSLOT\s*([12])\b',
     caseSensitive: false,
   );
   static final _serialLabel = RegExp(
@@ -77,9 +77,7 @@ class IdentityOcrService {
       final imeiLabel = _imeiLabel.firstMatch(line);
       if (imeiLabel != null) {
         final slotLabel = _imeiSlotLabel.firstMatch(line);
-        final explicitSlot = slotLabel?.group(1) ?? slotLabel?.group(2);
-        final imeiSlot =
-            explicitSlot ?? (unlabelledImeiCount++ == 0 ? '1' : '2');
+        var explicitSlot = _slotFromMatch(slotLabel);
         final separator = line.indexOf(RegExp(r'[:=]'));
         var value = separator >= 0
             ? line.substring(separator + 1)
@@ -88,19 +86,32 @@ class IdentityOcrService {
                 .replaceAll(RegExp(r'\([^)]*\)'), '')
                 .replaceFirst(RegExp(r'^\s*[12]\b'), '');
         var digits = _digits(value);
-        if (digits.length != 15) {
+        if (digits.length < 15) {
           for (var next = index + 1;
-              next < lines.length && digits.length < 15;
+              next < lines.length && next <= index + 3 && digits.length < 18;
               next++) {
-            if (_hasIdentifierLabel(lines[next]) ||
-                !_isNumericLine(lines[next])) {
+            final nextLine = lines[next];
+            if (_imeiLabel.hasMatch(nextLine) ||
+                _iccidLabel.hasMatch(nextLine) ||
+                _serialLabel.hasMatch(nextLine)) {
               break;
             }
-            digits += _digits(lines[next]);
+            final nextSlotLabel = _imeiSlotLabel.firstMatch(nextLine);
+            if (nextSlotLabel != null) {
+              explicitSlot ??= _slotFromMatch(nextSlotLabel);
+              final slotValue = nextLine.substring(nextSlotLabel.end);
+              digits += _digits(slotValue);
+              continue;
+            }
+            if (!_isNumericLine(nextLine)) break;
+            digits += _digits(nextLine);
           }
         }
-        if (digits.length == 15) {
-          (imeiSlot == '2' ? imei2s : imei1s).add(digits);
+        final candidates = _labelledImeiCandidates(digits);
+        for (final candidate in candidates) {
+          final imeiSlot =
+              explicitSlot ?? (unlabelledImeiCount++ == 0 ? '1' : '2');
+          (imeiSlot == '2' ? imei2s : imei1s).add(candidate);
         }
         continue;
       }
@@ -158,18 +169,34 @@ class IdentityOcrService {
 
   static String _digits(String value) => value.replaceAll(RegExp(r'\D'), '');
 
-  static bool _hasIdentifierLabel(String line) =>
-      _imeiLabel.hasMatch(line) ||
-      _iccidLabel.hasMatch(line) ||
-      _serialLabel.hasMatch(line);
+  static String? _slotFromMatch(RegExpMatch? match) =>
+      match?.group(1) ?? match?.group(2) ?? match?.group(3);
+
+  static List<String> _labelledImeiCandidates(String digits) {
+    if (digits.length == 15) return [digits];
+    final candidates = <String>{};
+    for (var start = 0; start + 15 <= digits.length; start++) {
+      final candidate = digits.substring(start, start + 15);
+      if (_hasValidImeiChecksum(candidate)) candidates.add(candidate);
+    }
+    if (candidates.isEmpty && digits.length == 16) {
+      for (var index = 0; index < digits.length; index++) {
+        final candidate =
+            digits.substring(0, index) + digits.substring(index + 1);
+        if (_hasValidImeiChecksum(candidate)) candidates.add(candidate);
+      }
+    }
+    return candidates.toList();
+  }
 
   static bool _isNumericLine(String line) =>
-      RegExp(r'^[\d\s.,\-()]+$').hasMatch(line) && _digits(line).isNotEmpty;
+      RegExp(r'^[\d\s.,/\-()]+$').hasMatch(line) && _digits(line).isNotEmpty;
 
   static List<String> _unlabelledImeiCandidates(List<String> lines) {
     final candidates = <String>{};
     for (var index = 0; index < lines.length; index++) {
       if (!_isNumericLine(lines[index])) continue;
+      if (index > 0 && _iccidLabel.hasMatch(lines[index - 1])) continue;
       var digits = _digits(lines[index]);
       for (var next = index + 1;
           digits.length < 15 &&
@@ -178,9 +205,8 @@ class IdentityOcrService {
           next++) {
         digits += _digits(lines[next]);
       }
-      if (digits.length == 15 && _hasValidImeiChecksum(digits)) {
-        candidates.add(digits);
-      }
+      candidates
+          .addAll(_labelledImeiCandidates(digits).where(_hasValidImeiChecksum));
     }
     return candidates.toList();
   }

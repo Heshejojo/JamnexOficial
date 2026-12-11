@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="device_info_widget_description">Serie, IMEI e ICCID del equipo Jamnex</string>
     <!-- Tema visible durante el arranque, antes de que Flutter dibuje su primera pantalla. -->
     <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <!-- Usa el fondo de inicio y Flutter lo reemplaza al renderizar el primer frame. -->

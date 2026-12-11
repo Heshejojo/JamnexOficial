@@ -336,6 +336,18 @@ class MainActivity : FlutterActivity() {
 				return@setMethodCallHandler
 			}
 
+			if (call.method == "updateDeviceInfoWidget") {
+				DeviceInfoWidgetProvider.update(
+					applicationContext,
+					call.argument<String>("serial"),
+					call.argument<String>("imei1"),
+					call.argument<String>("imei2"),
+					call.argument<List<String>>("iccids").orEmpty(),
+				)
+				result.success(null)
+				return@setMethodCallHandler
+			}
+
 			if (call.method == "scheduleBackgroundSync") {
 				// Conserva la URL y registra una tarea periódica, otra al reconectar y un watchdog.
 				val baseUrl = call.argument<String>("baseUrl")

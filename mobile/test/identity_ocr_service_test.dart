@@ -52,4 +52,31 @@ void main() {
 
     expect(result.imei1Candidates, ['490154203237518']);
   });
+
+  test('reads the IMEI when the SIM slot label is on a separate line', () {
+    final result = IdentityOcrService.parseText(
+      'IMEI\nSIM slot 1\n490154203237518\n'
+      'ICCID\n8952020320430379646',
+    );
+
+    expect(result.imei1Candidates, ['490154203237518']);
+    expect(result.iccidCandidates, ['8952020320430379646']);
+  });
+
+  test('recovers a labelled IMEI when OCR adds one digit', () {
+    final result = IdentityOcrService.parseText('IMEI 1: 1490154203237518');
+
+    expect(result.imei1Candidates, ['490154203237518']);
+  });
+
+  test('reads Spanish SIM-slot IMEI labels with slash-separated OCR suffixes',
+      () {
+    final result = IdentityOcrService.parseText(
+      'IMEI (ranura de SIM 1) (principal)\n867702072711982 / 25\n'
+      'IMEI (ranura de SIM 2)\n867702072711990 / 25',
+    );
+
+    expect(result.imei1Candidates, ['867702072711982']);
+    expect(result.imei2Candidates, ['867702072711990']);
+  });
 }
